@@ -1,6 +1,6 @@
 # 弃修为啦
 
-[今日一签](https://qixiuweila.github.io/) · [语录阁](https://qixiuweila.github.io/#library)
+[今日一签](https://qixiuweila.github.io/) · [语录阁](https://qixiuweila.github.io/#library) · [学习 Blog](https://qixiuweila.github.io/blog/)
 
 金融投资和人工智能各 1,000 条。每条有英文原句、中文译文、署名、年份及出处。译文为本站整理，阅读时请结合原始语境及发表时间。内容供阅读和讨论，不构成投资建议。
 
@@ -13,6 +13,12 @@
 - 在电脑上，鼠标会变成年轮中心的小芽。左上方叶尖是点击位置，经过链接会变亮。光迹跟随鼠标穿过全页，输入框仍使用文字光标。
 - 点书签收藏，记录只保存在当前浏览器中。抽签音效可在页脚开启。
 - 分享链接使用 `?q=语录ID`，图片由浏览器在本地生成。
+
+## 学习 Blog
+
+- [RoPE 旋转位置编码](https://qixiuweila.github.io/blog/rope/) 结合单位向量旋转、相对位置推导、PyTorch 示例和缓存检查，可在互动图中一起平移两个位置。
+- [Self Forcing 与自回归视频生成](https://qixiuweila.github.io/blog/self-forcing/) 用同一段自行车画面对比三种训练历史，再追踪视频块的生成过程与梯度路径。
+- 栏目首页和文章均是独立的静态页面。新增文章时，在 `blog/` 下创建目录及 `index.html`，维护栏目入口、文内锚点与相邻笔记链接。文章共享 `blog/notes.css`、`blog/notes.js` 和全站的 `sprout.js`。
 
 ## 收录范围
 

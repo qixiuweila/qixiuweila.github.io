@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN" data-motion="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Self Forcing 与自回归视频生成 · 学习 Blog · 弃修为啦</title>
+<meta name="description" content="第二段里，模型把自行车轮画扁了。生成第三段时，它看到的是圆轮还是扁轮？从这处偏差读懂自回归视频训练。">
+<meta name="theme-color" content="#072f28">
+<meta property="og:title" content="Self Forcing 与自回归视频生成 · 学习 Blog · 弃修为啦">
+<meta property="og:description" content="第二段里，模型把自行车轮画扁了。生成第三段时，它看到的是圆轮还是扁轮？从这处偏差读懂自回归视频训练。">
+<meta property="og:type" content="article">
+<link rel="canonical" href="https://qixiuweila.github.io/blog/self-forcing/">
+<link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+<link rel="preload" as="font" href="../../assets/song.woff2" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../main.css?v=notes1">
+<link rel="stylesheet" href="../notes.css?v=notes1">
+<script src="../../sprout.js?v=notes1" defer></script>
+<script src="../notes.js?v=notes1" defer></script>
+</head>
+<body class="notebook" id="top">
+<header><div class="bar">
+  <span class="kicker" lang="en">AI <i>×</i> FINANCE
+    <svg class="signal" viewBox="0 0 84 24" fill="none" aria-hidden="true">
+      <g stroke="currentColor" stroke-width=".9" opacity=".7">
+        <path d="M3 6 14 16 25 6 34 13 M3 17 14 7 25 17 34 13 M14 7V16 M25 6V17"/>
+        <path d="M34 13H41L47 8 54 16 62 5 69 12 75 8 81 9"/>
+      </g>
+      <g fill="currentColor">
+        <circle cx="3" cy="6" r="1.6"/><circle cx="3" cy="17" r="1.6"/><circle cx="14" cy="7" r="1.7"/>
+        <circle cx="14" cy="16" r="1.7"/><circle cx="25" cy="6" r="1.6"/><circle cx="25" cy="17" r="1.6"/>
+        <circle cx="34" cy="13" r="1.7"/><circle cx="81" cy="9" r="1.7"/>
+      </g>
+      <path class="trace" pathLength="100" d="M3 17 14 7 25 17 34 13H41L47 8 54 16 62 5 69 12 75 8 81 9"/>
+    </svg>
+  </span>
+  <span class="progress" aria-hidden="true"></span>
+  <a class="brand" href="../../#today"><img src="../../assets/mark.svg" width="42" height="42" alt="">弃修为啦</a>
+  <nav aria-label="主导航">
+    <a href="../../#today">今日一签</a>
+    <a href="../../#library">语录阁</a>
+    <a href="../" aria-current="page" class="blog-link">学习 Blog</a>
+    <a href="../../#saved" aria-label="我的收藏"><span class="owner">我的</span>收藏<span id="count" hidden></span></a>
+  </nav>
+</div></header>
+<main class="chapter">
+  <div class="foreword">
+    <div>
+      <div class="caption"><a href="../">← 学习 Blog</a>　/　笔记 02　·　<time datetime="2026-12-13">2026.12.13</time></div>
+      <h1>Self Forcing 与自回归视频生成</h1>
+      <p>训练时看真实历史，推理时却只能接着自己生成的画面往下拍。让模型在训练时也经历这件事，会改变什么？</p>
+      <div class="start"><a href="#demo">试试互动图 ↓</a><a href="https://arxiv.org/abs/2506.08009" target="_blank" rel="noopener noreferrer">原论文 ↗</a></div>
+    </div>
+    <img src="../self-forcing-plate.svg" alt="" width="600" height="214">
+  </div>
+  <div class="pagespread">
+    <aside class="contents" aria-label="文章目录">
+      <span>目录</span>
+      <button hidden id="toggle-index" aria-expanded="true" aria-controls="outline" type="button">章节目录</button>
+      <ol id="outline">
+        <li><a href="#exposure" title="从一只画歪的车轮说起"><i>01</i>暴露偏差</a></li>
+        <li><a href="#history" title="生成第三块时，前两块来自哪里？"><i>02</i>三种训练历史</a></li>
+        <li><a href="#rollout" title="把一次生成拆成两层循环"><i>03</i>两层生成循环</a></li>
+        <li><a href="#truncation" title="看得到过去，梯度要传回多远？"><i>04</i>梯度截断</a></li>
+        <li><a href="#distribution" title="没有唯一的下一帧，怎样算损失？"><i>05</i>视频级损失与 DMD</a></li>
+        <li><a href="#evidence" title="五秒的效果，能推到三十秒吗？"><i>06</i>实验结果与局限</a></li>
+        <li><a href="#practice" title="两道自测与延伸阅读"><i>07</i>自测与延伸阅读</a></li>
+      </ol>
+    </aside>
+    <article class="prose" aria-label="Self Forcing 与自回归视频生成">
+<section id="exposure">
+  <h2>从一只画歪的车轮说起</h2>
+  <p>镜头固定。一个人骑着红色自行车，沿着白墙从左向右驶过。第一段很自然，第二段末尾，模型却把前轮画扁了一点。现在要生成第三段。如果训练时模型看到的始终是圆轮，它有机会学会怎样处理自己画出的扁轮子吗？</p>
+  <p>这就是我读 <a href="https://proceedings.neurips.cc/paper_files/paper/2025/file/f4823f831af67a3ef15e41a85434422a-Paper-Conference.pdf#page=2">Self Forcing</a> 时最关心的问题。训练时，参考视频可以不断把模型带回正常的轨迹。推理时，上一段已经生成了扁轮子，模型也要从这里接着画。两种情况下，模型遇到的历史不同。序列生成中把这类训练与推理的差距称作<strong>暴露偏差</strong>（exposure bias）。</p>
+  <p>用一个小算例看它为什么值得担心。设车轮的形变误差为 e，每多生成一段，就继承上一段误差的 a 倍，再增加 0.02。第一段误差为零。</p>
+  <div class="equation">e<sub>i</sub> = a e<sub>i−1</sub> + 0.02</div>
+  <p>每次都给正确的历史，两个模型即使分别取 a = 0.5 和 a = 1.2，下一步误差也都是 0.02。改成连续生成，第四段误差就分别为 0.035 和 0.0728。这个假想例子里，单步测试恰好抹去了最想测的性质，即模型遇到已有偏差时，会把它压小还是放大。</p>
+</section>
+
+<section id="history">
+  <h2>生成第三块时，前两块来自哪里？</h2>
+  <p>实际模型先用视频编码器把画面压缩到潜空间，再沿时间切成块。下文用 i 表示视频块的序号，t 表示块内的扩散时间，c 表示文本条件。视频沿时间向前走，块内的噪声却由高向低走。读公式前先分清这两个方向。</p>
+  <div class="equation">p<sub>θ</sub>(x<sub>1:N</sub> | c) = ∏<sub>i=1</sub><sup>N</sup> p<sub>θ</sub>(x<sub>i</sub> | x<sub>&lt;i</sub>, c)</div>
+  <p>这个分解描述逐块生成时的采样顺序。训练时，关键问题是模型从哪里得到竖线右边的历史 x<sub>&lt;i</sub>。试着切换下图的训练方式，盯住第二块的车轮。</p>
+  <figure class="lab comparison" id="demo" data-mode="sf">
+    <figcaption>同一个第三块 <span>切换训练方式，观察历史</span></figcaption>
+    <div class="modes" role="group" aria-label="选择训练方式">
+      <button type="button" data-method="tf" aria-pressed="false">Teacher <span>Forcing</span></button>
+      <button type="button" data-method="df" aria-pressed="false">Diffusion <span>Forcing</span></button>
+      <button type="button" data-method="sf" aria-pressed="true">Self <span>Forcing</span></button>
+    </div>
+    <svg width="0" height="0" aria-hidden="true" class="sprites">
+      <defs>
+        <filter id="noise" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".51" numOctaves="2" stitchTiles="stitch" seed="13"/><feColorMatrix type="saturate" values=".16"/></filter>
+        <g id="wall"><path fill="#e5e4c7" d="M0 0H156V100H0Z"/><path fill="#819781" d="M0 83H156V100H0Z"/><path stroke="#a0a687" opacity=".37" d="M0 19H156 M0 39H156 M0 59H156 M0 79H156 M30 0V19 M90 0V19 M58 19V39 M120 19V39 M30 39V59 M90 39V59 M58 59V79 M120 59V79"/><path stroke="#c4d8b3" d="M9 92H33 M75 92H99 M141 92H156"/></g>
+        <g id="bicycle" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse fill="#0d4434" opacity=".17" cx="24" cy="84" rx="45" ry="4"/>
+          <g transform="translate(0 68)"><g stroke="#193d31" stroke-width="2.5" fill="none"><circle r="15"/><path stroke-width=".8" d="M0 -14V14 M-14 0H14 M-10 -10L10 10 M-10 10L10 -10"/></g></g>
+          <path stroke="#be3f30" stroke-width="3.4" fill="none" d="M0 68L15 47 24 68H0 M15 47H41L24 68 M39 43L48 68"/>
+          <path stroke="#203c36" stroke-width="2.9" fill="none" d="M39 43L37 38H44M15 47L13 41H7H19"/>
+          <path stroke="#375950" stroke-width="5.7" fill="none" d="M14 39L21 53 14 62"/>
+          <path stroke="#155342" stroke-width="12" d="M14 36L22 21"/>
+          <path stroke="#d6a66b" stroke-width="4" fill="none" d="M23 22L31 32 44 37"/>
+          <path stroke="#1b654d" stroke-width="6" d="M22 21L28 28"/>
+          <circle fill="#cc945b" cx="26.5" cy="12.5" r="6.8"/>
+          <path fill="#223e35" d="M18 14Q21 -1 33 7L36 11 26 10 23 15Z"/>
+          <path stroke="#163c33" stroke-width="6" fill="none" d="M15 39L30 48 25 66"/>
+          <circle cx="24" cy="68" r="3.4" fill="#243633"/>
+        </g>
+        <g id="front-wheel"><g stroke="#193d31" stroke-width="2.5" fill="none"><circle r="15"/><path stroke-width=".8" d="M0 -14V14 M-14 0H14 M-10 -10L10 10 M-10 10L10 -10"/></g></g>
+      </defs>
+    </svg>
+    <div class="frames" aria-hidden="true">
+      <div><small>第 1 块</small>
+        <svg viewBox="0 0 156 100"><g class="base-frame"><use href="#wall"/><g transform="translate(21 0)"><use href="#bicycle"/><g class="wheel"><use href="#front-wheel" x="48" y="68"/></g></g></g>
+          <rect class="grain" width="156" height="100" filter="url(#noise)"/></svg>
+        <span>自己生成</span>
+      </div>
+      <div><small>第 2 块</small>
+        <svg viewBox="0 0 156 100"><g class="base-frame"><use href="#wall"/><g transform="translate(39 0)"><use href="#bicycle"/><g class="wheel"><use href="#front-wheel" x="48" y="68"/></g></g></g>
+          <rect class="grain" width="156" height="100" filter="url(#noise)"/></svg>
+        <span>自己生成</span>
+      </div>
+      <div><small>第 3 块</small>
+        <svg viewBox="0 0 156 100"><g class="base-frame"><use href="#wall"/><g transform="translate(57 0)"><use href="#bicycle"/><g class="wheel"><use href="#front-wheel" x="48" y="68"/></g></g></g>
+          <rect class="grain" width="156" height="100" filter="url(#noise)"/></svg>
+        <span>噪声起步</span>
+      </div>
+      <div><small>第 4 块</small>
+        <svg viewBox="0 0 156 100"><rect width="156" height="100" fill="#06271f"/><path d="M66 45V38a12 12 0 0 1 24 0v7 M58 45h40v28H58Z M78 55v7" fill="none" stroke="#9cbfaf" stroke-linejoin="round" stroke-width="2.6"/></svg>
+        <span>未来不可见</span>
+      </div>
+    </div>
+    <p class="observation" aria-live="polite" id="history-note"><strong>SF</strong>　前两块来自模型自己。第二块的前轮已经变扁，生成第三块时，模型会直接读到这个偏差。</p>
+    <p class="caption-note">图中用单幅画代表一个视频块。轮胎变形和噪点仅示意输入的差别，无法据此预测下一块的质量。</p>
+  </figure>
+  <ul>
+    <li><strong>Teacher Forcing（TF）</strong> 让模型读取参考视频里干净的前两块，学习去噪第三块。第二块即使曾经生成失败，也不会影响这次练习。</li>
+    <li><strong>Diffusion Forcing（DF）</strong> 允许各时间位置的噪声等级独立变化。模型能练习在模糊或残缺的历史下做预测。这里的历史仍由参考数据加噪得到，未必包含模型画出来的、轮廓清晰却形状错误的车轮。参见 <a href="https://arxiv.org/abs/2407.01392">DF 原论文</a>。</li>
+    <li><strong>Self Forcing（SF）</strong> 让当前生成器先采样第一块，再借第一块生成第二块。轮圈画成什么样，第三块就在什么条件下开始去噪。这一连串把输出送回模型的操作叫作自回归展开（rollout）。</li>
+  </ul>
+  <p>也可以把这三种历史分别写成 x<sub>&lt;i</sub>、加噪后的 x<sub>&lt;i</sub> 和从当前生成器采出的 x̂<sub>&lt;i</sub>。前两种可以预先准备一段参考视频，再安排各个位置的去噪任务。第三种必须先生成前面的块，才能知道接下来会遇到什么。它多付出的时间主要花在这里。</p>
+  <aside class="note"><p>“干净”描述的是扩散噪声水平，“真实”描述的是样本来源。模型可以输出一张干净且错误的图。只对齐噪声水平，仍可能遗漏这种情况。</p></aside>
+</section>
+
+<section id="rollout">
+  <h2>把一次生成拆成两层循环</h2>
+  <p>先看<a href="https://github.com/guandeh17/Self-Forcing/blob/main/pipeline/causal_inference.py#L164-L226">官方推理流程</a>。外层沿视频时间逐块前进，内层反复更新同一块潜变量。论文采用少步生成器，每块只做四步去噪。块内各位置可以并行，下一块则必须等当前块生成完。</p>
+  <ol>
+    <li>给第三块采一份高斯噪声 z，准备好文本 c，以及前两块在各层注意力中的键和值，也就是 KV 缓存。</li>
+    <li>生成器读入 z、当前扩散时间 t 和上下文，给出干净块的估计 x̂。若还没到最后一步，就按下一档较低的噪声水平对 x̂ 重新加噪，再送回生成器。</li>
+    <li>收下最终的 x̂，按干净上下文的设置再跑一次网络，更新这块的 KV。第四块可以直接读取它。</li>
+  </ol>
+  <p>第三步容易漏掉。最后一次去噪<strong>输出</strong>的是干净估计，那次前向的<strong>输入</strong>仍带噪声。直接复用那次计算的键值，会把不同噪声状态的特征留给后面的块。额外的前向用于写缓存，所以“四步去噪”也不意味着网络总共只调用四次。</p>
+  <p>还有一处能和<a href="../rope/#limits">上一则笔记里的 RoPE 缓存问题</a>连起来读。在<a href="https://github.com/guandeh17/Self-Forcing/blob/main/wan/modules/causal_model.py#L178-L218">因果注意力实现</a>里，当前块的 Q、K 会按起始帧位置旋转。一个块内部去噪四次，画面在视频中的位置没有前移。把扩散步数误当成帧序号，连同一只轮子的时间坐标都会跟着变。</p>
+</section>
+
+<section id="truncation">
+  <h2>看得到过去，梯度要传回多远？</h2>
+  <p>按推理流程训练，最昂贵的做法是把每一步去噪及每一次跨块依赖都保留在计算图里。<a href="https://proceedings.neurips.cc/paper_files/paper/2025/file/f4823f831af67a3ef15e41a85434422a-Paper-Conference.pdf#page=5">论文算法 1</a> 在两个方向上做了取舍。</p>
+  <h3>块内随机选一步退出</h3>
+  <p>为方便计数，按实际执行顺序把四步编号为 1 到 4。假如这轮抽到了第 3 步，前两步照常去噪、重新加噪，但不记梯度。第 3 步记录梯度，直接把它预测的干净块交出去，第 4 步跳过。下一轮会重新抽，早期、晚期的去噪预测都有机会受监督。</p>
+  <p><a href="https://github.com/guandeh17/Self-Forcing/blob/main/configs/default_config.yaml#L1-L10">默认设置</a>让同一条序列的各块共用退出步。若四个位置等概率抽取，平均每块执行 2.5 次去噪，其中一次保留梯度，另有一次写缓存的前向。推理时仍会走完四步。训练模拟了推理中历史的来源，具体计算路径有意做了简化。</p>
+  <h3>块间截断经过缓存的梯度</h3>
+  <p>同一个输出有两种用途。交给整段损失的那份保留梯度，写入历史的那份切断梯度。下面是<a href="https://github.com/guandeh17/Self-Forcing/blob/main/pipeline/self_forcing_training.py#L126-L203">生成器更新流程</a>的简化伪代码，省略了批次和调度器细节。</p>
+  <pre><code>k = uniform_choice([1, 2, 3, 4])
+history, clips = [], []
+for i in range(N):
+    z = gaussian_noise()
+    for step in range(1, k):
+        with no_grad():
+            clean = G(z, step, history, c)
+            z = add_noise(clean, level[step + 1])
+    out = G(z, k, history, c)
+    clips.append(out)
+    with no_grad():
+        history.append(clean_kv(out, history, c))
+video_loss(concat_time(clips), c).backward()</code></pre>
+  <p>于是，第三块仍能读到第二块的扁轮子。损失也可以根据前后连贯性给第二块的输出提供梯度。但沿着“第二块写入缓存 → 第三块读取缓存”这条路径，梯度不会传回来。这是节省显存的近似，不能当作完整的跨时间反向传播。</p>
+</section>
+
+<section id="distribution">
+  <h2>没有唯一的下一帧，怎样算损失？</h2>
+  <p>假设生成的自行车比参考视频慢了半个车身。即便它沿着合理的轨迹向前骑，强行和参考视频第三块逐像素对齐，也会惩罚这种合理差异。换个问题就自然了。给定同一句提示，模型续写出的整段视频，和目标视频在分布上有多接近？</p>
+  <p>以论文主实验使用的分布匹配蒸馏（DMD）为例。把生成的整段潜变量记作 X，在噪声水平 t 上加噪得到 X<sub>t</sub>。省略条件 c，<a href="https://proceedings.neurips.cc/paper_files/paper/2025/file/f4823f831af67a3ef15e41a85434422a-Paper-Conference.pdf#page=5">第 3.3 节</a>给出的目标是对多个噪声水平的反向 KL 散度取期望。</p>
+  <div class="equation">E<sub>t</sub> [ D<sub>KL</sub>(p<sub>θ,t</sub> ∥ p<sub>data,t</sub>) ]</div>
+  <p>这里的 t 用于评估整段视频，与前面抽到的退出步 k 各有用途。训练时不必直接求出两边的概率密度。<a href="https://openaccess.thecvf.com/content/CVPR2024/papers/Yin_One-step_Diffusion_with_Distribution_Matching_Distillation_CVPR_2024_paper.pdf#page=5">DMD 的推导</a>利用两个分布的得分函数之差来估计梯度。这里的得分指对数密度关于输入的梯度，是与视频同形的方向信息。</p>
+  <ul>
+    <li><a href="https://github.com/guandeh17/Self-Forcing/blob/main/model/base.py#L24-L34">冻结的教师网络</a>估计目标分布的得分。它能联合查看整段，判断连续几块的运动是否合理。</li>
+    <li><a href="https://github.com/guandeh17/Self-Forcing/blob/main/model/dmd.py#L216-L284">另行训练的辅助网络</a>通过给当前生成器的样本加噪、学习去噪，跟踪生成分布。生成器在变，辅助网络也需要更新。</li>
+  </ul>
+  <p>读<a href="https://github.com/guandeh17/Self-Forcing/blob/main/model/dmd.py#L100-L176">损失代码</a>时我最初有个疑问，怎么最后又回到了均方误差？用辅助网络的干净预测减去教师对同一份带噪视频的干净预测，经归一化得到 g。代码用下面的形式把 g 传给生成器，式中忽略了求平均的系数。</p>
+  <div class="equation">L = ½ ‖ X − stopgrad(X − g) ‖²</div>
+  <p>手算一维就明白了。若 X = 2，g = 0.3，右边的目标固定在 1.7，求导得到 0.3。这个写法让自动微分沿 X 的生成路径回传指定的梯度。目标值来自两套预测的差，这次生成器更新无需给这辆车配一段逐帧对齐的真值视频。</p>
+  <p>回头看，Self Forcing 决定候选视频怎样生成，DMD 决定如何指导更新。论文还试了得分恒等式蒸馏（SiD）和对抗训练（GAN）。换了损失，依靠自身历史生成这件事仍然成立。</p>
+</section>
+
+<section id="evidence">
+  <h2>五秒的效果，能推到三十秒吗？</h2>
+  <p>先限定实验范围。这是一种后训练方法。<a href="https://proceedings.neurips.cc/paper_files/paper/2025/file/f4823f831af67a3ef15e41a85434422a-Paper-Conference.pdf#page=7">实验中的生成器</a>从 Wan2.1-T2V-1.3B 出发，先用基座模型采样的 1.6 万组常微分方程（ODE）求解样本做因果初始化，再做自回归展开。DMD 阶段可以只读文本提示和模型生成的样本，仍然依赖预训练模型积累的视觉知识。</p>
+  <p>我更愿意先看<a href="https://proceedings.neurips.cc/paper_files/paper/2025/file/f4823f831af67a3ef15e41a85434422a-Paper-Conference.pdf#page=9">论文表 2</a>里的受控比较。固定四步去噪和 DMD，改变训练时历史的来源。下表摘出 VBench 总分，越高越好。</p>
+  <div class="scroll-table"><table>
+    <thead><tr><th scope="col">训练方式</th><th scope="col">按块生成</th><th scope="col">逐潜帧生成</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">TF + DMD</th><td>82.32</td><td>78.12</td></tr>
+      <tr><th scope="row">DF + DMD</th><td>82.76</td><td>80.56</td></tr>
+      <tr><th scope="row">SF + DMD</th><td>84.31</td><td>84.26</td></tr>
+    </tbody>
+  </table></div>
+  <p>从每次生成三个潜帧改为一个，生成相同时长的视频就要跨过更多次自回归边界。TF 得分下降 4.20，DF 下降 2.20，SF 下降 0.05。这组结果支持自生成历史有助于缓解误差累积。VBench 总分还包含语义等维度，无法直接读出车轮变形的概率。</p>
+  <p>按块和逐帧也有速度上的取舍。<a href="https://proceedings.neurips.cc/paper_files/paper/2025/file/f4823f831af67a3ef15e41a85434422a-Paper-Conference.pdf#page=8">论文表 1</a>报告，在单张 H100、832 × 480 分辨率下，按块生成的吞吐量为 17.0 FPS，首帧延迟 0.69 秒。逐潜帧生成更早出图，延迟 0.45 秒，但吞吐量降至 8.9 FPS。看直播能否连续播放，两个指标都要看。</p>
+  <p>生成时间一长，历史还会发生另一种变化。<a href="https://proceedings.neurips.cc/paper_files/paper/2025/file/f4823f831af67a3ef15e41a85434422a-Paper-Conference.pdf#page=6">滚动 KV 缓存</a>只保留最近一段，腾出空间时移除最旧的内容。首个潜帧只编码起始图像，统计特征和后续经过时间压缩的潜帧不同。首块离开窗口后，模型可能突然开始闪烁。论文在训练时让末块看不到首块，提前练习这种处境。</p>
+  <p>这也解释了为什么有限缓存能持续运行，却无法保证任意时长的画质。作者在<a href="https://self-forcing.github.io/">项目页的三十秒样例</a>中仍展示了超出五秒训练时长后的质量退化。面对长视频，还要单独考察内容离开窗口后，模型能否维持先前的人物、布局与运动。</p>
+</section>
+
+<section id="practice">
+  <h2>两道自测与延伸阅读</h2>
+  <details>
+    <summary>一次训练生成七块，抽到执行顺序中的第 3 步。生成器前向几次，几次保留梯度？</summary>
+    <p>按上面的伪代码，每块去噪三次，另写缓存一次。七块共 28 次前向，其中 7 次保留梯度。这里没有计算教师、辅助网络或梯度检查点的重算开销。</p>
+  </details>
+  <details>
+    <summary>如果写缓存前先把 out 分离，再把分离后的同一份输出拼进 clips，会发生什么？</summary>
+    <p>若所有块都这样处理，损失仍可算出数值，却失去了通向生成器的梯度路径。可以在拼接后检查 <code>X.requires_grad</code>，再检查退出步的参数梯度。只看损失曲线，很容易漏掉这个错误。</p>
+  </details>
+  <p>重读时建议先把<a href="https://proceedings.neurips.cc/paper_files/paper/2025/file/f4823f831af67a3ef15e41a85434422a-Paper-Conference.pdf#page=5">论文的训练与推理两段算法</a>并排看，再打开<a href="https://github.com/guandeh17/Self-Forcing/blob/main/configs/self_forcing_dmd.yaml">四步训练配置</a>和<a href="https://github.com/guandeh17/Self-Forcing/blob/main/pipeline/self_forcing_training.py#L126-L203">训练循环</a>，分别追踪一块画面与一条梯度。最后回到<a href="https://openaccess.thecvf.com/content/CVPR2024/papers/Yin_One-step_Diffusion_with_Distribution_Matching_Distillation_CVPR_2024_paper.pdf#page=5">原始 DMD 公式 7</a>，再看一次两个得分网络的分工。</p>
+</section>
+      <div class="continued">
+        <a href="../">← 全部笔记</a>
+        <a href="../rope/">RoPE 旋转位置编码 →</a>
+      </div>
+    </article>
+  </div>
+</main>
+<footer><div class="wrap">
+  <a href="../../#today">弃修为啦</a>
+  <span class="motto">在涨跌之间，留一点时间思考。</span>
+  <button type="button" id="quiet" aria-pressed="true" hidden>暂停动效</button>
+  <a href="#top">回到顶部 ↑</a>
+</div></footer>
+</body>
+</html>

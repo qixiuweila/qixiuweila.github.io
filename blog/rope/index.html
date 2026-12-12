@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN" data-motion="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoPE 旋转位置编码 · 学习 Blog · 弃修为啦</title>
+<meta name="description" content="给查询和键各自转一个角度，为什么点积里只剩下位置差？从一对二维向量推到多频旋转，再用 PyTorch 验算。">
+<meta name="theme-color" content="#072f28">
+<meta property="og:title" content="RoPE 旋转位置编码 · 学习 Blog · 弃修为啦">
+<meta property="og:description" content="给查询和键各自转一个角度，为什么点积里只剩下位置差？从一对二维向量推到多频旋转，再用 PyTorch 验算。">
+<meta property="og:type" content="article">
+<link rel="canonical" href="https://qixiuweila.github.io/blog/rope/">
+<link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+<link rel="preload" as="font" href="../../assets/song.woff2" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../main.css?v=notes1">
+<link rel="stylesheet" href="../notes.css?v=notes1">
+<script src="../../sprout.js?v=notes1" defer></script>
+<script src="../notes.js?v=notes1" defer></script>
+</head>
+<body class="notebook" id="top">
+<header><div class="bar">
+  <span class="kicker" lang="en">AI <i>×</i> FINANCE
+    <svg class="signal" viewBox="0 0 84 24" fill="none" aria-hidden="true">
+      <g stroke="currentColor" stroke-width=".9" opacity=".7">
+        <path d="M3 6 14 16 25 6 34 13 M3 17 14 7 25 17 34 13 M14 7V16 M25 6V17"/>
+        <path d="M34 13H41L47 8 54 16 62 5 69 12 75 8 81 9"/>
+      </g>
+      <g fill="currentColor">
+        <circle cx="3" cy="6" r="1.6"/><circle cx="3" cy="17" r="1.6"/><circle cx="14" cy="7" r="1.7"/>
+        <circle cx="14" cy="16" r="1.7"/><circle cx="25" cy="6" r="1.6"/><circle cx="25" cy="17" r="1.6"/>
+        <circle cx="34" cy="13" r="1.7"/><circle cx="81" cy="9" r="1.7"/>
+      </g>
+      <path class="trace" pathLength="100" d="M3 17 14 7 25 17 34 13H41L47 8 54 16 62 5 69 12 75 8 81 9"/>
+    </svg>
+  </span>
+  <span class="progress" aria-hidden="true"></span>
+  <a class="brand" href="../../#today"><img src="../../assets/mark.svg" width="42" height="42" alt="">弃修为啦</a>
+  <nav aria-label="主导航">
+    <a href="../../#today">今日一签</a>
+    <a href="../../#library">语录阁</a>
+    <a href="../" aria-current="page" class="blog-link">学习 Blog</a>
+    <a href="../../#saved" aria-label="我的收藏"><span class="owner">我的</span>收藏<span id="count" hidden></span></a>
+  </nav>
+</div></header>
+<main class="chapter">
+  <div class="foreword">
+    <div>
+      <div class="caption"><a href="../">← 学习 Blog</a>　/　笔记 01　·　<time datetime="2026-12-13">2026.12.13</time></div>
+      <h1>RoPE 旋转位置编码</h1>
+      <p>两个词一起往后挪，旋转后的方向都变了，为什么它们的注意力分数还可以保持不变？</p>
+      <div class="start"><a href="#demo">试试互动图 ↓</a><a href="https://arxiv.org/abs/2104.09864" target="_blank" rel="noopener noreferrer">原论文 ↗</a></div>
+    </div>
+    <img src="../rope-plate.svg" alt="" width="600" height="214">
+  </div>
+  <div class="pagespread">
+    <aside class="contents" aria-label="文章目录">
+      <span>目录</span>
+      <button hidden id="toggle-index" aria-expanded="true" aria-controls="outline" type="button">章节目录</button>
+      <ol id="outline">
+        <li><a href="#question" title="把两个位置一起往后移"><i>01</i>平移两个位置</a></li>
+        <li><a href="#rotate" title="先用两支箭算一遍"><i>02</i>二维旋转实验</a></li>
+        <li><a href="#relative" title="绝对位置如何相减"><i>03</i>相对位置的推导</a></li>
+        <li><a href="#frequency" title="一个注意力头里有多少种转速"><i>04</i>多频率与注意力</a></li>
+        <li><a href="#implementation" title="用 PyTorch 检查整张分数矩阵"><i>05</i>PyTorch 验算</a></li>
+        <li><a href="#limits" title="接入模型时容易踩的坑"><i>06</i>实现与外推</a></li>
+        <li><a href="#reading" title="回到论文和源码"><i>07</i>论文和源码</a></li>
+      </ol>
+    </aside>
+    <article class="prose" aria-label="RoPE 旋转位置编码">
+<section id="question">
+  <h2>把两个位置一起往后移</h2>
+  <p>读到“苹果发布了新手机，<strong>它</strong>配有一颗新芯片”时，我们很容易把“它”和“手机”联系起来。如果这句话前面加上一段开场白，两者在全文中的编号都变了，彼此却还隔着同样多的词。注意力能保留这种关系吗？</p>
+  <p>把问题缩小到一个注意力头。设位置 m 的查询向量是 q，位置 n 的键向量是 k，它们都已完成线性投影。暂时固定 q 和 k，只调整位置编号。这样就排除了开场白对语义的影响，可以单独观察位置编码做了什么。</p>
+  <p>不带位置信息时，点积 qᵀk 看不出这个键在查询之前还是之后。因果掩码能挡住未来的键，但对同样可见的两个过去位置，它没有直接给出各自相隔几步。</p>
+  <p><a href="https://arxiv.org/pdf/2104.09864#page=4">RoFormer 论文第 3 节</a>提出的旋转位置编码（Rotary Position Embedding，RoPE）给出了一个巧妙的解法。q 和 k 各自只需要知道自己的位置，就能在点积里引出<strong>带方向的位移 n − m</strong>。</p>
+</section>
+
+<section id="rotate">
+  <h2>先用两支箭算一遍</h2>
+  <p>在平面上画两支长度为 1 的箭。q = (1, 0) 朝右，k = (0, 1) 朝上，最初两者垂直，点积为 0。为了方便心算，约定每走一个位置都逆时针转 30°。这里的 30° 只用于演示。</p>
+  <p>把 q 放在第 3 号位置，它转了 90°，现在朝上。把 k 放在第 1 号位置，它从原来的 90° 转到 120°。两支箭实际只差 30°，所以新点积等于 cos 30°，约为 0.866。</p>
+  <div class="equation">q′ = (0, 1)，k′ = (−1/2, √3/2)<br>q′ᵀk′ = √3/2 ≈ 0.866</div>
+  <figure class="lab rotation" id="demo">
+    <figcaption>旋转实验 <span>每格 30° · 单位向量</span></figcaption>
+    <div class="experiment">
+      <svg viewBox="-145 -140 290 280" role="img" aria-label="金色实线表示查询，绿色虚线表示键，弧线标出两个向量的夹角">
+        <g fill="none" stroke="currentColor">
+          <circle r="104"/><circle r="111" opacity=".4"/>
+          <path d="M-121 0H121 M0 -120V120" stroke-dasharray="3 5"/>
+          <path d="M104 0h8" transform="rotate(0)"/><path d="M104 0h3" transform="rotate(10)"/><path d="M104 0h3" transform="rotate(20)"/><path d="M104 0h8" transform="rotate(30)"/><path d="M104 0h3" transform="rotate(40)"/><path d="M104 0h3" transform="rotate(50)"/><path d="M104 0h8" transform="rotate(60)"/><path d="M104 0h3" transform="rotate(70)"/><path d="M104 0h3" transform="rotate(80)"/><path d="M104 0h8" transform="rotate(90)"/><path d="M104 0h3" transform="rotate(100)"/><path d="M104 0h3" transform="rotate(110)"/><path d="M104 0h8" transform="rotate(120)"/><path d="M104 0h3" transform="rotate(130)"/><path d="M104 0h3" transform="rotate(140)"/><path d="M104 0h8" transform="rotate(150)"/><path d="M104 0h3" transform="rotate(160)"/><path d="M104 0h3" transform="rotate(170)"/><path d="M104 0h8" transform="rotate(180)"/><path d="M104 0h3" transform="rotate(190)"/><path d="M104 0h3" transform="rotate(200)"/><path d="M104 0h8" transform="rotate(210)"/><path d="M104 0h3" transform="rotate(220)"/><path d="M104 0h3" transform="rotate(230)"/><path d="M104 0h8" transform="rotate(240)"/><path d="M104 0h3" transform="rotate(250)"/><path d="M104 0h3" transform="rotate(260)"/><path d="M104 0h8" transform="rotate(270)"/><path d="M104 0h3" transform="rotate(280)"/><path d="M104 0h3" transform="rotate(290)"/><path d="M104 0h8" transform="rotate(300)"/><path d="M104 0h3" transform="rotate(310)"/><path d="M104 0h3" transform="rotate(320)"/><path d="M104 0h8" transform="rotate(330)"/><path d="M104 0h3" transform="rotate(340)"/><path d="M104 0h3" transform="rotate(350)"/>
+        </g>
+        <g fill="#c0dcca" font-family="Georgia,serif" font-size="13" text-anchor="middle"><text x="128" y="5">x</text><text y="-124">y</text></g>
+        <path id="angle" d="M49 0" fill="#e4c78122" stroke="#e4c78188" stroke-width="1.25"/>
+        <g id="q-arrow" transform="rotate(-90)" color="#f4cf78"><path stroke="currentColor" stroke-width="2.7" d="M0 0H96"/><path d="M104 0 91 -5 94 0 91 5Z" fill="currentColor"/></g>
+        <g id="k-arrow" transform="rotate(-120)" color="#87e8bd"><path stroke="currentColor" stroke-dasharray="6 4" stroke-width="2.7" d="M0 0H96"/><circle cx="101" r="4.5" fill="currentColor"/></g>
+        <circle r="3" fill="#f5f3d9"/>
+      </svg>
+      <div class="controls">
+        <label class="q">查询位置 m <output id="m-value" for="m">3</output><input id="m" type="range" min="0" max="12" step="1" value="3"></label>
+        <label class="k">键的位置 n <output id="n-value" for="n">1</output><input id="n" type="range" min="0" max="12" step="1" value="1"></label>
+        <div class="lab-actions"><button type="button" id="translate">一起后移 1 格</button><button type="button" id="reset">重置</button></div>
+      </div>
+    </div>
+    <div class="measurement" aria-live="polite">
+      <span>位移 n − m <b id="relative-pos">−2</b></span>
+      <span>向量夹角 <b id="delta">30°</b></span>
+      <span>点积 <b id="dot">0.866</b></span>
+    </div>
+    <p class="observation">实线箭头是查询，虚线圆点是键。试试分别移动和一起移动，比较夹角与点积。这里不加因果掩码。</p>
+  </figure>
+  <p>试着把 (m, n) 从 (3, 1) 调到 (4, 2)。两支箭一起多转了 30°，点积没有变。再调到 (1, 3)，间隔还是两格，点积却变成了 −0.866。后一组在因果模型中会被掩码挡住，这里特意保留它，方便观察方向。</p>
+  <aside class="note"><p>为什么相隔两格，图上却只差 30°？两格对应的是<strong>位置带来的角度差</strong> −60°。算点积时还得加上内容本身的 90° 夹角。忽略这个初始角度，就会误以为 RoPE 只能表达远近。</p></aside>
+</section>
+
+<section id="relative">
+  <h2>绝对位置如何相减</h2>
+  <p>把向量都看成列向量。用 R(φ) 表示逆时针旋转 φ，写成坐标就是下面两行。先令 φ = 0 检查原向量有没有变，再令 φ = π/2 检查旋转方向。</p>
+  <div class="equation">x′ = x cos φ − y sin φ<br>y′ = x sin φ + y cos φ</div>
+  <p>每个位置转 θ 弧度，两个位置上的向量分别变成 R(mθ)q 和 R(nθ)k。把它们代入点积，第一支箭上的旋转矩阵也要随向量一起转置。</p>
+  <div class="equation">(R(mθ)q)ᵀ R(nθ)k<br>= qᵀ R(mθ)ᵀ R(nθ)k<br>= qᵀ R(−mθ) R(nθ)k<br>= qᵀ R((n − m)θ)k</div>
+  <p>第三行用了旋转矩阵的正交性。它的转置就是逆旋转。最后一行把同一平面上的两个转角相加。几何上，相当于把整张图往回转 mθ，让查询回到起始方向，再看键还多转了多少。这就是<a href="https://arxiv.org/pdf/2104.09864#page=5">原论文式 (16)</a>里相对位置的来历。</p>
+  <p>再把 q 写作 (a, b)，k 写作 (c, d)，记 δ = (n − m)θ。展开最后一行，会看到两个与内容有关的系数。</p>
+  <div class="equation">(ac + bd) cos δ + (bc − ad) sin δ</div>
+  <p>反转位移时，余弦项不变，正弦项变号。刚才的两支箭恰好让第一项为零，第二项等于 −sin δ，所以方向特别明显。如果两支箭原本平行，第二项就会消失。模型能利用方向，具体利用多少取决于学到的向量。</p>
+  <p>这里可以再追问一句，为什么 同一对坐标中的 q 和 k 要用相同的转速？假设给它们分别用 α 和 β，角度差就变成 nβ − mα。一起平移 t 格后，会多出 t(β − α)。只要两种转速每步的转角不等价，这一项就可能改变结果。共享转速恰好消去了它。</p>
+</section>
+
+<section id="frequency">
+  <h2>一个注意力头里有多少种转速</h2>
+  <p>设一个头有 D 维，全部参加旋转，D 为偶数。把相邻两个坐标分为一组，每组各画一个平面。第 i 组的转速用 θ<sub>i</sub> 表示，同一组的查询和键共用它。按<a href="https://arxiv.org/pdf/2104.09864#page=5">论文式 (15)</a>的设定，把下标改成从 0 开始，可写成</p>
+  <div class="equation">θ<sub>i</sub> = B<sup>−2i/D</sup>，i = 0, …, D/2 − 1</div>
+  <p>例如 D = 8，底数 B = 10 000。从相邻两个位置到相隔一百个位置，各组的响应差异已经很明显。表中列的是累计转角，单位为弧度。</p>
+  <div class="scroll-table"><table>
+    <thead><tr><th scope="col">坐标对</th><th scope="col">相隔 1 步</th><th scope="col">相隔 100 步</th></tr></thead>
+    <tbody>
+      <tr><td>0、1</td><td>1</td><td>100</td></tr>
+      <tr><td>2、3</td><td>0.1</td><td>10</td></tr>
+      <tr><td>4、5</td><td>0.01</td><td>1</td></tr>
+      <tr><td>6、7</td><td>0.001</td><td>0.1</td></tr>
+    </tbody>
+  </table></div>
+  <p>快的一组对一两步的变化很敏感，拉长到一百步时已经绕了十几圈。慢的一组刚转过一小段，仍能提供另一种尺度的参照。把每组旋转后的点积加起来，就是整个头的点积。每组都保持长度，所以整个向量的长度也不变。</p>
+  <p>把整个头写在一起，记 q<sub>i</sub>、k<sub>i</sub> 为第 i 对坐标。用 s 表示尚未缩放的注意力分数，就能把上面的数值例子推广到所有维度。</p>
+  <div class="equation">s<sub>m,n</sub> = ∑<sub>i</sub> q<sub>i</sub>ᵀ R((n − m)θ<sub>i</sub>) k<sub>i</sub></div>
+  <p>接下来照常除以 √D，加上掩码，再沿键所在的维度做 softmax。常见实现只旋转 Q 和 K，最后用这些权重对原来的 V 求加权和。前面的 0.866 还没经历这些步骤，不能解读成 86.6% 的注意力。</p>
+  <details>
+    <summary>再算一步 · 0.866 最后能分到多少权重？</summary>
+    <p>回到二维例子，假设同一个查询只能看到两个键，原始点积分别为 √3/2 和 0。除以 √2 后，两个分数约为 0.612 和 0。第一个键的权重就是 exp(0.612) / (exp(0.612) + 1)，约为 64.8%。如果第三个键也可见，分母又会变。所以即使某一对向量的点积完全不变，最终输出仍然可能改变。</p>
+  </details>
+</section>
+
+<section id="implementation">
+  <h2>用 PyTorch 检查整张分数矩阵</h2>
+  <p>只验证长度不变还不够。把正负号全部写反，长度照样正确。下面先用刚才的手算结果校准方向，再随机生成查询和键两组向量，检查所有位置一起平移后，分数矩阵中的每一项是否都保持不变。</p>
+  <p>输入 x 的形状为 [批次, 头数, 序列长度, 头维度]。这段示例让整个批次共用一维位置序列 pos，省去重复的批次维。角度表形状为 [序列长度, 头维度 / 2]，会沿批次和头数自动广播。</p>
+  <pre><code class="language-python">import math
+import torch
+
+def rope(x, pos, base=10000.0, step=1.0):
+    d = x.size(-1)
+    assert d % 2 == 0 and pos.shape == (x.size(-2),)
+    i = torch.arange(0, d, 2, device=x.device).float()
+    freq = base ** (-i / d)
+    p = pos.to(device=x.device, dtype=torch.float32)
+    angle = p[:, None] * freq * step
+    c, s = angle.cos(), angle.sin()
+    a, b = x.float().reshape(*x.shape[:-1], -1, 2).unbind(-1)
+    y = torch.stack((a*c - b*s, a*s + b*c), dim=-1)
+    return y.flatten(-2).to(x.dtype)
+
+# 只在二维手算例子中把每步转角改为 30°
+q, k = torch.eye(2).reshape(2, 1, 1, 1, 2)
+u = rope(q, torch.tensor([3]), step=math.pi / 6)
+v = rope(k, torch.tensor([1]), step=math.pi / 6)
+print(round((u * v).sum().item(), 4))  # 0.866
+
+torch.manual_seed(7)
+q, k = torch.randn(2, 1, 2, 5, 8)
+pos = torch.arange(5)
+
+def scores(p):
+    return rope(q, p) @ rope(k, p).transpose(-1, -2)
+
+torch.testing.assert_close(scores(pos), scores(pos + 7),
+                           atol=1e-5, rtol=1e-5)</code></pre>
+  <p>代码没有构造 D × D 的矩阵。每个新坐标都由同组两个旧坐标加权求和得到。给长度为 L 的单头序列做旋转，计算量随 L × D 增长。后面若仍使用全注意力，所有位置两两打分的成本依旧存在。</p>
+  <p>还可以故意改坏一处，把 <code>scores</code> 里传给键的 <code>p</code> 换成固定的 <code>pos</code>。第二次调用时，查询整体平移了七格，键还留在原地。此时断言应当失败。这个小实验能帮我们区分“只移动查询”和“平移整段输入”。</p>
+</section>
+
+<section id="limits">
+  <h2>接入模型时容易踩的坑</h2>
+  <h3>配对方式要和权重一致</h3>
+  <p>以上代码和 <a href="https://github.com/meta-llama/llama3/blob/main/llama/model.py#L59-L75">Meta 的 Llama 3 实现</a>都把相邻坐标配对。<a href="https://github.com/huggingface/transformers/blob/v4.49.0/src/transformers/models/llama/modeling_llama.py#L132-L161">Transformers 的另一种写法</a>把前后两半对应起来。以四维为例，一种配 (0, 1) 和 (2, 3)，另一种配 (0, 2) 和 (1, 3)。两者可通过坐标重排互换。迁移权重时要同步检查 Q、K 的投影输出顺序和频率排列。只换旋转函数，上面的平移测试仍可能通过。</p>
+  <h3>缓存里的键已经转过了吗</h3>
+  <p>假设已生成位置 0 到 99，下一次模型只收到一个新词。用 <code>arange(1)</code> 给它编号，就会错误地回到 0。若缓存保存的是<a href="https://github.com/meta-llama/llama3/blob/main/llama/model.py#L144-L160">旋转后的键</a>，新查询和新键都应用位置 100，历史键直接参与计算。滑动窗口里，缓存槽位还可能循环使用，槽位编号和逻辑位置要分开维护。<a href="../self-forcing/#rollout">视频生成</a>还会多一个陷阱，同一帧经历多次去噪，帧的位置却不该改变。</p>
+  <p>调试时，我会让同一段短文本走两遍模型。第一遍整段输入，第二遍先缓存前缀，再逐词追加。关闭随机失活，保持因果掩码和可见历史一致，对比每一步预测下一个词的分数。如果第一次追加就出现明显差异，优先打印位置编号和写入缓存前的键。</p>
+  <h3>别让相邻位置共用一个编号</h3>
+  <p>在混合精度模型中，位置编号最好先保留为整数，计算角度时再转成单精度。BF16 在 256 附近向上的下一个可表示数是 258。如果过早地转为 BF16，按照<a href="https://docs.cloud.google.com/tpu/docs/bfloat16">就近舍入、遇到中点取偶数</a>的规则，257 会和 256 变成同一个数。到这一步才转回单精度，丢掉的那一格也补不回来了。可以对照 <a href="https://github.com/huggingface/transformers/blob/v4.49.0/src/transformers/models/llama/modeling_llama.py#L114-L129">Transformers 对角度计算精度的处理</a>。</p>
+  <h3>能继续算下去，就能读懂更长的文本吗</h3>
+  <p>旋转角在训练长度之外仍有定义，但模型可能没学过这些相位组合。<a href="https://arxiv.org/abs/2306.15595">位置插值</a>给出了一种办法。要把可用长度扩大到原来的 4 倍，可把位置 p 映射到 p/4，再配合微调。代价是相邻词的相位差也缩小为原来的四分之一，短距离的区分能力同样值得复测。</p>
+  <details>
+    <summary>小练习 · 相隔越远，点积就越低吗？</summary>
+    <p>沿用每步 30° 的例子，固定 n = 0，把 m 依次设为 0、3、6、9、12。点积依次为 0、1、0、−1、0。第 12 步反而比第 9 步高。<a href="https://arxiv.org/pdf/2104.09864#page=8">原论文第 3.4.3 节</a>讨论了多组频率叠加后的衰减性质，单个词对的分数仍可随距离振荡。</p>
+  </details>
+</section>
+
+<section id="reading">
+  <h2>回到论文和源码</h2>
+  <ul>
+    <li><a href="https://arxiv.org/abs/2104.09864">Su 等，RoFormer，2021</a>。先读图 1 和式 (16)，再对照式 (35)。复数写法里用到了键的共轭，因此指数中会看到 m − n，取实部后与本文一致。</li>
+    <li><a href="https://github.com/meta-llama/llama3/blob/main/llama/model.py">Meta，Llama 3 模型代码</a>。沿着 <code>apply_rotary_emb</code> 到 <code>cache_k</code> 读一遍，特别留意新键写入缓存的时机。</li>
+    <li><a href="https://arxiv.org/abs/2306.15595">Chen 等，位置插值，2023</a>。读实验时分别看长文本中的信息检索和短文本上的原有能力，两个问题需要分别验证。</li>
+  </ul>
+</section>
+      <div class="continued">
+        <a href="../">← 全部笔记</a>
+        <a href="../self-forcing/">Self Forcing 与视频生成 →</a>
+      </div>
+    </article>
+  </div>
+</main>
+<footer><div class="wrap">
+  <a href="../../#today">弃修为啦</a>
+  <span class="motto">在涨跌之间，留一点时间思考。</span>
+  <button type="button" id="quiet" aria-pressed="true" hidden>暂停动效</button>
+  <a href="#top">回到顶部 ↑</a>
+</div></footer>
+</body>
+</html>

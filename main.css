@@ -324,3 +324,20 @@ html[data-motion=off]{scroll-behavior:auto}
 #sprout-trail i:nth-of-type(5n){width:9px;height:9px;left:-4.5px;top:-4.5px;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
 #sprout-trail b{left:-30px;top:-30px;width:60px;height:60px;border:1px solid var(--gold)}
 [data-motion=off] #sprout-trail{display:none}
+
+/* Four destinations. The brand also leads home on small screens. */
+@media(max-width:1120px){
+ .bar .kicker{display:none}
+ .bar .brand{position:static;transform:none}
+}
+@media(max-width:570px){
+ nav a:first-child{display:none}
+ nav{gap:clamp(19px,5.2vw,24px)}
+ nav a{letter-spacing:.04em}
+ #count{display:none}
+}
+@media(max-width:450px){nav .owner{display:none}}
+@media(max-width:365px){
+ nav{gap:17px}nav a{font-size:.76rem}
+ .bar .brand{font-size:1rem;gap:.24em;letter-spacing:0}
+}
