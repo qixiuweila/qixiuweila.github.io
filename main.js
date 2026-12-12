@@ -63,14 +63,26 @@ function saveButton(button,q) {
   button.setAttribute('aria-pressed',String(active));
   button.title=active?'取消收藏':'收藏这条语录';
   button.setAttribute('aria-label',button.title+' · '+q.name);
-  button.onclick=()=>toggle(q);
+  button.onclick=()=>toggle(q,button);
 }
-function toggle(q) {
+function toggle(q,button) {
   const active=saved.has(q.id);
   if(active) saved.delete(q.id); else saved.add(q.id);
   try {localStorage.setItem(storageKey,JSON.stringify([...saved])); persistent=true} catch {persistent=false}
+  const cards=$$('.card .save'), position=cards.indexOf(document.activeElement);
+  const card=cards[matches.indexOf(q)-(page-1)*pageSize];
   saveButton($('#save'),current);
-  showLibrary();
+  if(onlySaved){
+    showLibrary(false);
+    if(position!==-1){
+      const next=$$('.card .save');
+      (next[Math.min(position,next.length-1)] || $('.empty button'))?.focus({preventScroll:true});
+    }
+  }else{
+    updateCount();
+    if(card)saveButton(card,q);
+  }
+  if(!active)window.annualRings?.bookmark(button);
   const message=(active?'已取消收藏':'已收入我的收藏')+(persistent?'':'，仅本次访问有效');
   if(modal.open) $('#dialogFeedback').textContent=message;else info(message);
 }
@@ -97,11 +109,8 @@ function showQuote(q,motion=true) {
   showNote(false);
   fillVerse($('.verse'),q);
   saveButton($('#save'),q);
-  if(motion){
-    const verse=$('.verse');
-    verse.classList.remove('rolled');void verse.offsetWidth;verse.classList.add('rolled');
-    chime();
-  }
+  window.annualRings?.quote(q.topic,motion);
+  if(motion)chime();
 }
 function draw() {
   if(!bag.length)bag=quotes.filter(q=>q!==current);
@@ -137,9 +146,12 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('click',e=>{
   if(!e.target.closest('.artwork'))showNote(false);
 });
-function showLibrary() {
+function updateCount(){
   $('#count').textContent=saved.size;
   $('#count').hidden=!saved.size;
+}
+function showLibrary(animate=true) {
+  updateCount();
   $('#heading span').textContent=onlySaved?'我的收藏':'语录阁';
   $('#heading use').setAttribute('href',onlySaved?'#bookmark':'#book');
   const terms=normalize($('#query').value).trim().split(/\s+/).filter(Boolean);
@@ -172,6 +184,7 @@ function showLibrary() {
     card.querySelector('.cardText').onclick=()=>detail(q);
     saveButton(card.querySelector('.save'),q);shelf.append(card);
   });
+  window.annualRings?.library(shelf,animate);
 }
 function reset() {
   $('#query').value='';$('#format').value='';topic='all';page=1;
@@ -198,7 +211,8 @@ window.addEventListener('popstate',()=>{
   go(location.hash.slice(1)||'today',false);if(q)showQuote(q,false);
 });
 window.addEventListener('scroll',markNav,{passive:true});
-$('#query').oninput=$('#format').onchange=()=>{page=1;showLibrary()};
+$('#query').oninput=()=>{page=1;showLibrary(false)};
+$('#format').onchange=()=>{page=1;showLibrary()};
 $$('[data-topic]').forEach(b=>b.onclick=()=>{
   topic=b.dataset.topic;page=1;
   $$('[data-topic]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
@@ -243,7 +257,7 @@ function detail(q){
   $('#pin').onclick=()=>{modal.close();readAtTop(q)};
   const btn=$('#inside .save');
   const refresh=()=>{btn.setAttribute('aria-pressed',String(saved.has(q.id)));btn.querySelector('span').textContent=saved.has(q.id)?'已收藏':'收藏'};
-  refresh();btn.onclick=()=>{toggle(q);refresh()};
+  refresh();btn.onclick=()=>{toggle(q,btn);refresh()};
   $('#send').onclick=()=>share(q);
 }
 $('#who').onclick=()=>detail(current);

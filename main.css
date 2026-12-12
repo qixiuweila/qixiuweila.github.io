@@ -62,8 +62,8 @@ h1.long{font-size:clamp(1.83rem,2.8vw,3.1rem);line-height:1.5}
 .author{margin-top:clamp(18px,1.85vw,34px);gap:.83em;min-height:36px;text-align:left;font:700 clamp(1rem,1.25vw,1.35rem)/1.4 var(--title);letter-spacing:.12em;flex-wrap:wrap}
 .author b{width:1.84em;height:1px;background:var(--gold)}
 .author [lang]{font:400 .9em/1.4 var(--latin);color:var(--sage);letter-spacing:.02em}
-.author:hover .author [lang]{color:var(--gold)}
-.author:hover .author span:first-of-type{text-decoration:underline;text-underline-offset:.26em;text-decoration-thickness:1px}
+.author:hover [lang]{color:var(--gold)}
+.author:hover span:first-of-type{text-decoration:underline;text-underline-offset:.26em;text-decoration-thickness:1px}
 .actions{margin-top:clamp(16px,1.75vw,31px);gap:clamp(10px,1.3vw,26px);color:#cde3c8}
 .draw,.modal-actions button,.pages button,.empty button{justify-content:center;color:var(--gold);border:1px solid currentColor;letter-spacing:.12em;padding:.68em 1.26em;font:700 1rem/1.5 var(--title);min-height:44px}
 .draw{font-size:clamp(1rem,1.13vw,1.28rem);gap:.74em;letter-spacing:.16em;margin-right:.1em}
@@ -89,7 +89,6 @@ h2 .ic{width:1.03em;height:1.03em;color:var(--gold);stroke-width:1.25}
 .tabs{gap:clamp(1.3rem,2.1vw,3rem)}
 .tabs button{height:44px;white-space:nowrap;color:var(--sage);font:700 clamp(.95rem,1.07vw,1.14rem) var(--title);letter-spacing:.09em;border-bottom:1px solid transparent}
 .tabs button:hover,.tabs button[aria-pressed=true]{color:var(--gold)}
-.tabs button[aria-pressed=true]{border-color:currentColor}
 .search{margin-left:auto;border-bottom:1px solid var(--rule);height:44px;gap:.75rem;color:var(--sage)}
 .search:focus-within{border-color:var(--gold)}
 .search input{background:none;border:none;outline:0;width:clamp(152px,14vw,255px);min-width:0;font-size:1rem;padding:0}
@@ -170,8 +169,6 @@ dialog h2{font-size:clamp(1.3rem,2vw,1.8rem);line-height:1.6;letter-spacing:.035
 #link{background:transparent;border:0;border-bottom:1px solid var(--rule);color:var(--sage);padding:.5rem 0;width:100%;font-size:1rem}
 #toast:not(:empty){position:fixed;z-index:11;left:50%;bottom:2rem;transform:translateX(-50%);background:var(--deep);color:var(--ink);border:1px solid var(--gold-rule);padding:.7rem 1.3rem;font-size:.95rem;max-width:92%;width:max-content}
 #dialogFeedback:not(:empty){font-size:.9rem;color:var(--gold);margin-top:1rem}
-@keyframes reveal{from{opacity:.25;transform:translateY(4px)}to{opacity:1;transform:none}}
-.rolled{animation:reveal .29s ease-out}
 @media(min-width:1800px){.artwork{max-width:800px}}
 @media(max-width:1100px){
   .wrap{width:89%}.bar{width:91%}.stage{padding-block:24px 48px;min-height:clamp(510px,100svh - var(--bar),71vw)}
@@ -243,4 +240,69 @@ dialog h2{font-size:clamp(1.3rem,2vw,1.8rem);line-height:1.6;letter-spacing:.035
   h2{font-size:1.28rem}.cardText{font-size:1.12rem}.modal-actions button{font-size:.87rem;gap:.34em;padding:.5rem .66rem}
   footer>div{gap:.77rem;font-size:.8rem}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
+
+/* Light on the engraving, a moving line between the two subjects, and reading progress. */
+#master{position:relative}
+#rings{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#motion{position:absolute;right:0;bottom:1%;width:44px;height:44px;display:grid;place-items:center;color:var(--gold);opacity:.77;transition:opacity .25s}
+#motion:is(:focus-visible,:hover){opacity:1}
+#motion svg{width:31px;height:31px}
+#motion[aria-pressed=true] .play,#motion[aria-pressed=false] .pause{display:none}
+#bubble{z-index:1}
+.signal{width:clamp(64px,5.3vw,94px);height:auto;margin-left:1.05em;vertical-align:middle;color:var(--gold)}
+.trace{stroke:#fff7ca;stroke-width:1.7;stroke-linecap:round;stroke-dasharray:22 132;stroke-dashoffset:24}
+[data-motion=on] .trace{animation:signal 6.6s linear infinite}
+[data-still] .trace{animation-play-state:paused}
+@keyframes signal{0%{stroke-dashoffset:24}62%,100%{stroke-dashoffset:-102}}
+@supports (animation-timeline:scroll()){
+  [data-motion=on] .progress{position:absolute;left:0;bottom:2px;z-index:1;height:1px;width:100%;background:var(--gold);pointer-events:none;transform-origin:left;animation:reading-progress linear both;animation-timeline:scroll(root block)}
+  @keyframes reading-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+}
+@media(max-width:935px){.signal{width:55px;margin-left:.65em}}
+@media(max-width:760px){#motion{right:-6%;bottom:-2%}#motion svg{width:28px;height:28px}}
+@media(max-width:380px){#motion{bottom:-4%}}
+
+/* Keep the controls in place while a new verse settles. */
+@keyframes lift{from{opacity:.15;transform:translateY(9px)}to{opacity:1;transform:none}}
+@keyframes unfold{from{transform:scaleX(.1);opacity:.3}to{transform:scaleX(1);opacity:1}}
+@keyframes rotate-draw{from{transform:rotate(-175deg)}to{transform:rotate(0)}}
+@keyframes keep{0%{transform:translateY(1px) scale(.88)}45%{transform:translateY(-3px) scale(1.18)}100%{transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes note-in{from{opacity:0;transform:translate(-50%,-45%)}to{opacity:1;transform:translate(-50%,-50%)}}
+@keyframes toast-in{from{opacity:.25;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes arrive{from{opacity:.36;transform:translateY(10px)}to{opacity:1;transform:none}}
+.rolled :is(h1,#english,.author){animation:lift .48s cubic-bezier(.2,.72,.25,1) backwards}
+.rolled #english{animation-delay:65ms}
+.rolled .author{animation-delay:115ms}
+.rolled :is(.label i,.author b){transform-origin:left;animation:unfold .52s ease-out}
+.turned .ic{animation:rotate-draw .65s cubic-bezier(.18,.7,.26,1)}
+.marked[aria-pressed=true] .ic{animation:keep .45s ease-out}
+#bubble:not([hidden]){animation:note-in .32s ease-out}
+#toast:not(:empty){animation:toast-in .28s ease-out}
+dialog[open]{animation:lift .28s ease-out}
+dialog[open]::backdrop{animation:fade .22s ease-out}
+dialog[open] #inside{animation:fade .28s ease-out}
+.card.arrive{animation:arrive .48s cubic-bezier(.2,.74,.23,1) calc(var(--order) * 55ms) backwards}
+.card:focus-within{animation:none}
+.tabs button{position:relative}
+.tabs button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;background:currentColor;height:1px;animation:unfold .34s ease-out}
+.brand img{transition:transform .85s ease}
+.author b,.by:before{transition:transform .38s ease;transform-origin:left}
+.card:before{content:"";position:absolute;left:0;top:-1px;width:100%;height:1px;background:var(--gold);transform:scaleX(0);transform-origin:left;transition:transform .55s cubic-bezier(.16,.68,.22,1)}
+.card:focus-within:before{transform:scaleX(1)}
+@media(hover:hover) and (pointer:fine){
+  [data-motion=on] .brand:hover img{transform:rotate(60deg)}
+  [data-motion=on] .author:hover b,[data-motion=on] .card:hover .by:before{transform:scaleX(1.3)}
+  .card:hover:before{transform:scaleX(1)}
+  #sample .ic,#shareBtn .ic,.close .ic{transition:transform .42s ease}
+  [data-motion=on] #sample:hover .ic{transform:rotate(100deg)}
+  [data-motion=on] #shareBtn:hover .ic{transform:translate(2px,-2px)}
+  [data-motion=on] .close:hover .ic{transform:rotate(90deg)}
+}
+@media(max-width:760px){.card.arrive{animation-delay:0s}}
+html[data-motion=off]{scroll-behavior:auto}
+[data-motion=off] *,[data-motion=off] *:before,[data-motion=off] *:after,[data-motion=off] dialog::backdrop{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}*,*:before,*:after,dialog::backdrop{transition:none!important;animation:none!important}
+  #rings,#motion,.progress{display:none}
+}
