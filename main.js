@@ -7,9 +7,17 @@ const art = {
   finance:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8v3m0 7v3m7-18v3m0 8v4m7-13v4m0 6v4"/><path d="M3 11h4v7H3zm7-5h4v8h-4zm7 3h4v6h-4z"/></svg>',
   ai:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 8 5 3m2 2 5 3M6 16l5-3m2-2 5-3M5 9v6m14-6v6"/><circle cx="5" cy="7" r="2"/><circle cx="19" cy="7" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="5" cy="17" r="2"/><circle cx="19" cy="17" r="2"/></svg>'
 };
-const tag = q => '<div class="topic '+q.topic+'">'+art[q.topic]+category[q.topic]+'</div>';
-const number = q => String(quotes.indexOf(q)+1).padStart(2,'0');
-const byId = id => quotes.find(q=>q.id===id);
+const escapeText = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const tag = q => '<div class="topic '+q.topic+'">'+art[q.topic]+category[q.topic]+'<span class="kind">'+escapeText(q.form)+'</span></div>';
+const index=new Map(quotes.map((q,i)=>[q.id,i]));
+const number = q => String(index.get(q.id)+1).padStart(2,'0');
+const byId = id => quotes[index.get(id)];
+const roman = q => /[\u3400-\u9fff]/.test(q.name.replace(/ 等$/,'')) ? q.author : '';
+const normalize = s => s.normalize('NFKC').toLowerCase().replace(/[·.\-’']/g,'');
+const searchText=quotes.map(q=>normalize([q.name,q.author,q.coauthors,q.cn,q.en,q.title,q.date,q.form].join(' ')));
+const pageSize=12;
+let page=1, matches=[];
+for(const label of new Set(quotes.map(q=>q.form)))$('#format').add(new Option(label,label));
 const storageKey='qixiuweila-favorites-v1';
 let saved = new Set(), persistent=true;
 try {saved=new Set(JSON.parse(localStorage.getItem(storageKey)||'[]').filter(byId))} catch {persistent=false}
@@ -18,7 +26,7 @@ const day = Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/
 const firstDay=Date.UTC(2026,11,13)/86400000;
 const daily=quotes[((day-firstDay)%quotes.length+quotes.length)%quotes.length];
 let current=byId(new URLSearchParams(location.search).get('q')) || daily;
-let topic='all', onlySaved=false, limit=6, bag=[], sound=false, audioCtx;
+let topic='all', onlySaved=false, bag=[], sound=false, audioCtx;
 let toastTimer;
 const modal=$('#modal');
 
@@ -71,37 +79,19 @@ function fillVerse(verse,q){
   verse.querySelector('.label [lang]').textContent=q.topic==='finance'?'ON INVESTING':'ARTIFICIAL INTELLIGENCE';
   const title=verse.querySelector('h1');
   title.textContent=q.cn;
-  title.className=q.cn.length>23?'long':q.cn.length>16?'mid':'';
-  verse.querySelector('p').textContent=q.en;
-  verse.querySelector('.author span').textContent=q.name;
-  verse.querySelector('.author [lang]').textContent=q.author;
-}
-// Measure all translations in one layout pass so the draw button stays put.
-function sizeVerse(){
-  const verse=$('.verse'), samples=document.createElement('div');
-  samples.className='samples';
-  samples.inert=true;
-  samples.setAttribute('aria-hidden','true');
-  for(const q of quotes){
-    const probe=verse.cloneNode(true);
-    probe.removeAttribute('aria-live');
-    probe.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
-    probe.classList.remove('rolled');
-    fillVerse(probe,q);
-    samples.append(probe);
+  title.className=q.cn.length>40?'compact':q.cn.length>32?'extended':q.cn.length>23?'long':q.cn.length>16?'mid':'';
+  verse.querySelector('.source-kind')?.remove();
+  if(q.form==='论文原句'||q.form==='观点转述'||q.form==='原话转引'){
+    const type=document.createElement('span');
+    type.className='source-kind';type.textContent=q.form;
+    verse.querySelector('.label').append(type);
   }
-  verse.after(samples);
-  const heights=Array.from(samples.children,node=>node.getBoundingClientRect().height);
-  const space=parseFloat(getComputedStyle($('.reading')).rowGap);
-  samples.remove();
-  verse.style.minHeight=Math.ceil(Math.max(heights[0]+space,...heights))+'px';
+  verse.querySelector('p').textContent=q.en;
+  const name=verse.querySelector('.author span'), en=verse.querySelector('.author [lang]');
+  name.textContent=q.name;
+  name.classList.toggle('roman-only',!roman(q));
+  en.textContent=roman(q);en.hidden=!en.textContent;
 }
-let sizeTimer;
-document.fonts.ready.then(sizeVerse);
-window.addEventListener('resize',()=>{
-  clearTimeout(sizeTimer);
-  sizeTimer=setTimeout(sizeVerse,90);
-});
 function showQuote(q,motion=true) {
   current=q;
   showNote(false);
@@ -124,11 +114,18 @@ function draw() {
 $('#roll').onclick=draw;
 function showNote(open){
   $('#bubble').hidden=!open;
-  $('#master').setAttribute('aria-expanded',String(open));
-  $('#master').setAttribute('aria-label',open?'收起札记':'打开这句签文的札记');
+  if(current.note){
+    $('#master').setAttribute('aria-expanded',String(open));$('#master').removeAttribute('aria-haspopup');
+  }else{
+    $('#master').removeAttribute('aria-expanded');$('#master').setAttribute('aria-haspopup','dialog');
+  }
+  $('#who').title=current.note?'查看出处与札记':'查看原句与出处';
+  $('#master').title=current.note?'点开年轮，读一则札记':'查看原句与出处';
+  $('#master').setAttribute('aria-label',open?'收起札记':$('#master').title);
   if(open)$('#bubble p').textContent=current.note;
 }
 $('#master').onclick=()=>{
+  if(!current.note){detail(current);return}
   const open=$('#bubble').hidden;
   showNote(open);
   if(open)chime();
@@ -145,13 +142,21 @@ function showLibrary() {
   $('#count').hidden=!saved.size;
   $('#heading span').textContent=onlySaved?'我的收藏':'语录阁';
   $('#heading use').setAttribute('href',onlySaved?'#bookmark':'#book');
-  const search=$('#query').value.trim().toLowerCase();
-  const list=quotes.filter(q=>(!onlySaved||saved.has(q.id))&&(topic==='all'||topic===q.topic)&&
-    [q.name,q.author,q.cn,q.en,q.title,q.date].join(' ').toLowerCase().includes(search));
+  const terms=normalize($('#query').value).trim().split(/\s+/).filter(Boolean);
+  const form=$('#format').value;
+  matches=quotes.filter((q,i)=>(!onlySaved||saved.has(q.id))&&(topic==='all'||topic===q.topic)&&
+    (!form||(form==='no-paper'?q.form!=='论文原句':q.form===form))&&terms.every(term=>searchText[i].includes(term)));
   const shelf=$('#collection');
   shelf.replaceChildren();
-  $('#more').hidden=list.length<=limit;
-  if(!list.length){
+  const last=Math.max(1,Math.ceil(matches.length/pageSize));
+  page=Math.min(page,last);
+  $('#total').textContent='共 '+matches.length+' 条';
+  $('#pages').hidden=last===1;
+  $('#sample').hidden=!matches.length;
+  $('#maxPage').textContent=last;
+  $('#page').value=page;$('#page').max=last;
+  $('#prev').disabled=page===1;$('#next').disabled=page===last;
+  if(!matches.length){
     const empty=document.createElement('div'); empty.className='empty';
     const none=onlySaved&&!saved.size;
     empty.innerHTML=icon(none?'bookmark':'search')+'<p>'+
@@ -160,16 +165,16 @@ function showLibrary() {
     empty.querySelector('button').onclick=()=>none?go('library'):reset();
     shelf.append(empty);
   }
-  list.slice(0,limit).forEach(q=>{
+  matches.slice((page-1)*pageSize,page*pageSize).forEach(q=>{
     const card=document.createElement('article'); card.className='card';
     card.innerHTML='<div class="meta">'+tag(q)+'<button class="save">'+icon('bookmark')+'</button></div>'+
-      '<button class="cardText">'+q.cn+'</button><div class="by">'+q.name+'</div>';
+      '<button class="cardText">'+escapeText(q.cn)+'</button><div class="by">'+escapeText(q.name)+'</div>';
     card.querySelector('.cardText').onclick=()=>detail(q);
     saveButton(card.querySelector('.save'),q);shelf.append(card);
   });
 }
 function reset() {
-  $('#query').value='';topic='all';limit=6;
+  $('#query').value='';$('#format').value='';topic='all';page=1;
   $$('[data-topic]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.topic===topic)));
   showLibrary();
 }
@@ -193,13 +198,30 @@ window.addEventListener('popstate',()=>{
   go(location.hash.slice(1)||'today',false);if(q)showQuote(q,false);
 });
 window.addEventListener('scroll',markNav,{passive:true});
-$('#query').oninput=()=>{limit=6;showLibrary()};
+$('#query').oninput=$('#format').onchange=()=>{page=1;showLibrary()};
 $$('[data-topic]').forEach(b=>b.onclick=()=>{
-  topic=b.dataset.topic;limit=6;
+  topic=b.dataset.topic;page=1;
   $$('[data-topic]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
   showLibrary();
 });
-$('#more').onclick=()=>{limit+=6;showLibrary()};
+function turnPage(n){
+  page=Math.min(Number($('#page').max),Math.max(1,Math.floor(n)||1));
+  showLibrary();
+  $('#library').scrollIntoView();
+}
+$('#prev').onclick=()=>turnPage(page-1);
+$('#next').onclick=()=>turnPage(page+1);
+$('#page').onchange=e=>turnPage(Number(e.target.value));
+$('#page').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
+function readAtTop(q){
+  showQuote(q);bag=[];
+  if(location.protocol!=='file:')history.pushState(null,'','?q='+q.id+'#today');
+  $('#today').scrollIntoView();
+}
+$('#sample').onclick=()=>{
+  const choices=matches.length>1?matches.filter(q=>q!==current):matches;
+  if(choices.length)readAtTop(choices[Math.floor(Math.random()*choices.length)]);
+};
 function openModal(content){
   $('#dialogFeedback').textContent='';
   $('#inside').innerHTML=content;
@@ -207,18 +229,18 @@ function openModal(content){
   modal.scrollTop=0;
 }
 function detail(q){
-  openModal(tag(q)+'<h2 id="modalTitle">'+q.cn+'</h2><p class="original" lang="en">'+q.en+'</p>'+
-    '<p class="sign">— '+q.name+' · '+q.author+'</p><p class="story">'+q.context+'</p>'+
-    '<a class="source" target="_blank" rel="noopener noreferrer" href="'+q.url+'">'+q.title+' · '+q.date+'</a>'+
-    '<div class="note"><strong>读签札记</strong><p>'+q.note+'</p></div>'+
+  const t=escapeText;
+  const names=t(q.name)+(roman(q)?' <small lang="en">'+t(q.author)+'</small>':'');
+  openModal(tag(q)+'<h2 id="modalTitle">'+t(q.cn)+'</h2><p class="original" lang="en">'+t(q.en)+'</p>'+
+    '<p class="sign">— '+names+'</p>'+
+    (q.coauthors?'<details class="collaborators"><summary>其他论文作者</summary><p lang="en">'+t(q.coauthors)+'</p></details>':'')+
+    (q.context?'<p class="story">'+t(q.context)+'</p>':'')+
+    '<p class="citation">'+(q.form==='观点转述'?'观点转述 · 非逐字引文':'中文为译文 · 英文为原文')+' · '+t(q.date)+'</p>'+
+    '<a class="source" target="_blank" rel="noopener noreferrer" href="'+t(q.url)+'">'+t(q.title)+'</a>'+
+    (q.note?'<div class="note"><strong>读签札记</strong><p>'+t(q.note)+'</p></div>':'')+
     '<div class="modal-actions"><button id="pin" class="solid">在首页读</button><button class="save">'+icon('bookmark')+'<span></span></button>'+
     '<button id="send">'+icon('share')+'分享</button></div>');
-  $('#pin').onclick=()=>{
-    modal.close();showQuote(q);bag=[];
-    if(onlySaved){onlySaved=false;reset()}
-    if(location.protocol!=='file:')history.pushState(null,'','?q='+q.id+'#today');
-    $('#today').scrollIntoView();
-  };
+  $('#pin').onclick=()=>{modal.close();readAtTop(q)};
   const btn=$('#inside .save');
   const refresh=()=>{btn.setAttribute('aria-pressed',String(saved.has(q.id)));btn.querySelector('span').textContent=saved.has(q.id)?'已收藏':'收藏'};
   refresh();btn.onclick=()=>{toggle(q);refresh()};
@@ -270,7 +292,7 @@ async function poster(canvas,q){
   ctx.fillStyle=gold;ctx.font='18px Georgia,serif';
   ctx.fillText('A I   ×   F I N A N C E',left,66);
   ctx.textAlign='right';ctx.font='700 20px Shan,serif';
-  ctx.fillText('第  '+number(q)+'  签',1132,66);
+  ctx.fillText(q.form+'   ·   第 '+number(q)+' 签',1132,66);
   ctx.strokeStyle=gold;
   for(let i=0;i<12;i++){
     ctx.beginPath();
@@ -282,10 +304,12 @@ async function poster(canvas,q){
   ctx.fillText('弃修为啦',551,69);
   rule(left,100,1064,.7);rule(left,104,1064,.34);
 
-  ctx.font='italic 24px Georgia,serif';
+  const small=q.en.length>108||q.cn.length>40;
+  const enFont='italic '+(small?21:24)+'px Georgia,serif';
+  ctx.font=enFont;
   const english=wrapText(ctx,q.en,width);
-  const lineLimit=q.cn.length>22?3:2;
-  let size=lineLimit===3?44:58, lines;
+  const lineLimit=q.cn.length>40?4:q.cn.length>22?3:2;
+  let size=lineLimit===4?37:lineLimit===3?44:58, lines;
   do {
     ctx.font='700 '+size+'px Shan,serif';
     lines=wrapText(ctx,q.cn,width);
@@ -303,15 +327,18 @@ async function poster(canvas,q){
   ctx.fillStyle=ivory;ctx.font='700 '+size+'px Shan,serif';
   for(const line of lines)ctx.fillText(line,left,y+=step,width);
   y+=13;
-  ctx.fillStyle=sage;ctx.font='italic 24px Georgia,serif';
+  ctx.fillStyle=sage;ctx.font=enFont;
   for(const line of english)ctx.fillText(line,left,y+=35,width);
   y+=62;
   rule(left,y-8,36);
   ctx.fillStyle=ivory;ctx.font='700 23px Shan,serif';
-  ctx.fillText(q.name,left+52,y);
-  const romanX=left+72+ctx.measureText(q.name).width;
-  ctx.fillStyle=sage;ctx.font='21px Georgia,serif';
-  ctx.fillText(q.author,romanX,y,left+width-romanX);
+  const nameWidth=roman(q)?Math.min(246,ctx.measureText(q.name).width):width-52;
+  ctx.fillText(q.name,left+52,y,nameWidth);
+  if(roman(q)){
+    const romanX=left+72+nameWidth;
+    ctx.fillStyle=sage;ctx.font='21px Georgia,serif';
+    ctx.fillText(q.author,romanX,y,left+width-romanX);
+  }
 
   rule(left,730,1064,.42);
   ctx.fillStyle=gold;ctx.font='20px Georgia,serif';
@@ -320,7 +347,7 @@ async function poster(canvas,q){
 }
 function share(q){
   const url='https://qixiuweila.github.io/?q='+q.id;
-  openModal('<h2 id="modalTitle">分享签文</h2><canvas id="poster" width="1200" height="800" aria-label="'+q.cn+'"></canvas>'+
+  openModal('<h2 id="modalTitle">分享签文</h2><canvas id="poster" width="1200" height="800" aria-label="'+escapeText(q.cn)+'"></canvas>'+
     '<input id="link" aria-label="签文链接" readonly value="'+url+'">'+
     '<div class="modal-actions"><button class="solid" id="copyLink">复制链接</button><button id="downloadBtn" disabled>'+icon('download')+'保存图片</button></div>');
   const canvas=$('#poster'), download=$('#downloadBtn');

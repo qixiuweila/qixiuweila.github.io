@@ -39,10 +39,19 @@ nav a[aria-current]:before{content:"";width:5px;height:5px;background:currentCol
 /* The artwork and text retain independent proportions at different window heights. */
 .stage{display:grid;grid-template-columns:46.5% 52.9%;justify-content:space-between;align-items:center;min-height:calc(100vh - var(--bar));min-height:clamp(32rem,100svh - var(--bar),62vw);padding:clamp(8px,1svh,20px) 0 clamp(36px,3.82vw,74px)}
 .reading{position:relative;min-width:0;row-gap:clamp(18px,1.42vw,28px)}
-.verse{display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+.verse{min-height:clamp(260px,24.5vw,432px);display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
 .verse h1{width:100%}
-.samples{position:absolute;width:100%;height:0;overflow:hidden;visibility:hidden;pointer-events:none}
-.samples .verse{min-height:0!important}
+.verse .extended{font-size:clamp(1.6rem,2.26vw,2.5rem);line-height:1.52}
+.verse .compact{font-size:clamp(1.42rem,1.92vw,2.1rem);line-height:1.56}
+.verse .compact+p,.verse .extended+p{font-size:clamp(1rem,1.27vw,1.32rem)}
+.verse .author{max-width:100%;overflow-wrap:anywhere}
+.verse .author span:first-of-type{letter-spacing:.05em}
+.verse .author span[hidden]{display:none}
+.verse .author .roman-only{font:400 1.09em/1.3 var(--latin);letter-spacing:.02em}
+.verse .author .roman-only:lang(zh-CN){letter-spacing:0}
+.verse .label:has(.source-kind) [lang]{display:none}
+.verse .label .source-kind{color:var(--sage);font-size:.84em;letter-spacing:.08em;font-weight:400}
+
 .label{gap:1em;font:700 clamp(.91rem,1.13vw,1.22rem)/1.45 var(--title);color:var(--gold);letter-spacing:.21em}
 .label i{height:1px;width:2.3em;background:currentColor}
 .label [lang]{font:400 clamp(.72rem,.89vw,.98rem)/1.4 var(--latin);letter-spacing:.215em}
@@ -56,10 +65,10 @@ h1.long{font-size:clamp(1.83rem,2.8vw,3.1rem);line-height:1.5}
 .author:hover .author [lang]{color:var(--gold)}
 .author:hover .author span:first-of-type{text-decoration:underline;text-underline-offset:.26em;text-decoration-thickness:1px}
 .actions{margin-top:clamp(16px,1.75vw,31px);gap:clamp(10px,1.3vw,26px);color:#cde3c8}
-.draw,.modal-actions button,#more,.empty button{justify-content:center;color:var(--gold);border:1px solid currentColor;letter-spacing:.12em;padding:.68em 1.26em;font:700 1rem/1.5 var(--title);min-height:44px}
+.draw,.modal-actions button,.pages button,.empty button{justify-content:center;color:var(--gold);border:1px solid currentColor;letter-spacing:.12em;padding:.68em 1.26em;font:700 1rem/1.5 var(--title);min-height:44px}
 .draw{font-size:clamp(1rem,1.13vw,1.28rem);gap:.74em;letter-spacing:.16em;margin-right:.1em}
 .draw .ic{width:1.14em;height:1.14em}
-.draw:hover,.modal-actions button.solid:hover,#more:hover,.empty button:hover{color:var(--deep);background:var(--gold);border-color:var(--gold)}
+.draw:hover,.modal-actions button.solid:hover,.pages button:not(:disabled):hover,.empty button:hover{color:var(--deep);background:var(--gold);border-color:var(--gold)}
 .tool,.save,.close{display:grid;place-items:center;width:44px;height:44px;flex:none}
 .tool{font-size:clamp(1.1rem,1.16vw,1.38rem)}
 .tool+.tool{margin-left:-.42em}
@@ -74,7 +83,7 @@ h1.long{font-size:clamp(1.83rem,2.8vw,3.1rem);line-height:1.5}
 
 /* Library */
 .shelf{padding:clamp(2rem,4.2vw,5rem) 0 clamp(3rem,5.2vw,6rem);border-top:1px solid var(--gold-rule);min-height:calc(100svh - var(--bar) - 88px)}
-.toolbar{gap:clamp(1.4rem,4vw,4.8rem);margin-bottom:clamp(1.45rem,2.5vw,3.2rem)}
+.toolbar{gap:clamp(1.4rem,4vw,4.8rem);margin-bottom:.96rem}
 h2{font:700 clamp(1.62rem,2.1vw,2.4rem)/1.45 var(--title);gap:.6em;letter-spacing:.075em;white-space:nowrap}
 h2 .ic{width:1.03em;height:1.03em;color:var(--gold);stroke-width:1.25}
 .tabs{gap:clamp(1.3rem,2.1vw,3rem)}
@@ -100,7 +109,33 @@ h2 .ic{width:1.03em;height:1.03em;color:var(--gold);stroke-width:1.25}
 .cardText:focus-visible:after{outline:2px solid var(--gold);outline-offset:5px}
 .by{gap:.8em;color:var(--sage);margin-top:auto;padding-top:1.45rem;font:700 .98rem/1.5 var(--title);letter-spacing:.09em}
 .by:before{content:"";width:1.35rem;height:1px;background:var(--gold-rule)}
-#more{display:block;margin:2.2rem auto 0}
+.pages{display:flex;align-items:center;justify-content:center;gap:1.5rem;margin-top:2.5rem;font-size:.98rem;color:var(--sage)}
+.pages input{width:3.5em;padding:0;background:transparent;border:0;border-bottom:1px solid var(--gold-rule);height:38px;text-align:center;color:var(--gold);appearance:textfield;-moz-appearance:textfield;font-family:var(--latin)}
+.pages input::-webkit-inner-spin-button,.pages input::-webkit-outer-spin-button{-webkit-appearance:none}
+.pages button{font-size:.95rem;min-height:41px;padding:.55em 1em}
+.pages button:disabled{color:var(--dim);background:none;cursor:default;border-color:var(--rule);opacity:.55}
+.filters,.filters button{display:flex;align-items:center;gap:.62rem}
+.filters{margin:0 0 1.25rem;gap:1.5rem;color:var(--sage);font-size:.92rem}
+.filters select{height:40px;max-width:112px;color:var(--sage);background-color:var(--paper);font:inherit;border:0;border-bottom:1px solid var(--rule);cursor:pointer}
+.filters select:focus-visible{outline:1px solid var(--gold)}
+.filters button{color:var(--gold);margin-left:auto;min-height:42px}
+.filters button:hover{color:var(--ink)}
+.filters .ic{width:1.15em;height:1.15em}
+.topic .kind{font-size:.89em;color:var(--dim);letter-spacing:.05em;margin-left:.42em}
+.collaborators{color:var(--sage);font-size:.93rem;margin-bottom:.85rem;overflow-wrap:anywhere}
+.collaborators summary{cursor:pointer;color:var(--gold);margin-bottom:.3rem}
+.citation{font-size:.87rem;color:var(--sage);letter-spacing:.05em}
+.sign,.by,.cardText,dialog h2,.original{overflow-wrap:anywhere}
+.sign small{color:var(--sage);font:normal 1rem var(--latin)}
+#inside .sign{padding-bottom:.85rem;border-bottom:1px solid var(--rule)}
+#inside .story{padding:0;border:none;margin-bottom:.7rem}
+#inside .source{line-height:1.7}
+@media(max-width:540px){
+ .filters{gap:.8rem;font-size:.85rem}.filters button{gap:.38rem}.pages{gap:1rem;font-size:.87rem}
+ .pages button{padding:.44em .75em;font-size:.85rem}.filters select{max-width:85px}
+ .verse .label .source-kind{font-size:.8rem}
+}
+@media(max-width:365px){.filters{gap:.55rem;font-size:.8rem}.filters button svg{display:none}.pages{gap:.64rem}.pages button{padding:.4em .55em}}
 .empty{grid-column:1/-1;text-align:center;padding:4rem .7rem}
 .empty .ic{color:var(--gold);width:40px;height:40px}
 .empty p{margin:1rem auto 1.5rem;color:var(--sage)}
@@ -166,6 +201,7 @@ dialog h2{font-size:clamp(1.3rem,2vw,1.8rem);line-height:1.6;letter-spacing:.035
   .bar{padding-top:4px;width:90%}.wrap{width:88%}
   nav{gap:1.5rem}nav a{font-size:.9rem}
   .stage{grid-template-columns:100%;align-content:center;min-height:calc(100svh - var(--bar));padding:2.25rem 0;gap:1.55rem}
+  .verse{min-height:clamp(248px,64vw,319px)}
   .reading{width:min(100%,485px);margin:auto;row-gap:6px}
   .label{font-size:.91rem;gap:1em}
   .label i{width:2.05rem}
@@ -174,11 +210,12 @@ dialog h2{font-size:clamp(1.3rem,2vw,1.8rem);line-height:1.6;letter-spacing:.035
   h1.mid{font-size:clamp(1.62rem,7.8vw,2.55rem)}
   h1.long{font-size:clamp(1.4rem,6.3vw,2.05rem)}
   .verse>p{font-size:1.095rem;max-width:100%}
+  .verse .extended{font-size:clamp(1.26rem,5.6vw,1.84rem)}.verse .compact{font-size:clamp(1.16rem,5.02vw,1.64rem)}
   .author{margin-top:.85rem;font-size:1rem;gap:.65em}
   .author b{width:1.5em}
   .actions{margin-top:1rem;gap:1rem}
   .artwork{width:min(89%,23rem);max-width:none}
-  .shelf{padding-top:1.85rem}.toolbar{gap:.65rem;justify-content:space-between;margin-bottom:1.35rem}
+  .shelf{padding-top:1.85rem}.toolbar{gap:.65rem;justify-content:space-between;margin-bottom:.75rem}
   .tabs{order:3;width:100%;gap:1.8rem}
   .search{gap:.5rem}.search input{width:8.15rem}
   h2{font-size:1.46rem;gap:.51em}
