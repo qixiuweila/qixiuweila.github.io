@@ -58,9 +58,9 @@ window.annualRings = (() => {
   const storageKey = 'qixiuweila-motion-v1';
   const {PI, cos, sin, floor, min, max} = Math;
   const tau = PI*2, gold = '#ffe19a', mint = '#bcffdb', ivory = '#fffbd4';
-  let paused = false, active = false, visible = false, frame = 0, last = 0, time = 0;
+  let preference = null, active = false, visible = false, frame = 0, last = 0, time = 0;
   let topic = 'finance', ripple = -2, pointer = null, touchLight = 0;
-  try { paused = localStorage.getItem(storageKey) === 'off' } catch {}
+  try { preference = localStorage.getItem(storageKey) } catch {}
 
   // Small reusable halos avoid animating a blur filter over the entire image.
   function makeHalo(color) {
@@ -242,10 +242,13 @@ window.annualRings = (() => {
   document.addEventListener('animationend',finishEffect);
   document.addEventListener('animationcancel',finishEffect);
   function sync() {
-    active = !paused && !reduced.matches;
+    // Only a deliberate play action while motion is reduced can override that default.
+    // An old 'on' value just means the visitor resumed while animations were allowed.
+    active = reduced.matches ? preference==='allow-reduced' : preference!=='off';
     root.dataset.motion = active?'on':'off';
-    control.hidden = reduced.matches;
-    control.title = active?'暂停页面动效':'开启页面动效';
+    control.hidden = false;
+    control.title = active?'暂停页面动效':reduced.matches?'系统已减少动态效果，点击仅为本站开启':'开启页面动效';
+    control.setAttribute('aria-label',active?'暂停动效':'开启动效');
     control.setAttribute('aria-pressed',String(active));
     canvas.hidden = !active || !ctx;
     if(!active) {
@@ -258,9 +261,10 @@ window.annualRings = (() => {
     updateLoop();
   }
   control.onclick = ()=>{
-    paused = !paused;
-    try { localStorage.setItem(storageKey,paused?'off':'on') } catch {}
+    preference = active ? 'off' : reduced.matches ? 'allow-reduced' : 'on';
+    try { localStorage.setItem(storageKey,preference) } catch {}
     sync();
+    if(active) ripple = time;
   };
   master.addEventListener('pointermove',e=>{
     if(!active || !fine.matches || e.pointerType!=='mouse') return;

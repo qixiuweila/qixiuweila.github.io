@@ -247,7 +247,10 @@ dialog h2{font-size:clamp(1.3rem,2vw,1.8rem);line-height:1.6;letter-spacing:.035
 #motion{position:absolute;right:0;bottom:1%;width:44px;height:44px;display:grid;place-items:center;color:var(--gold);opacity:.77;transition:opacity .25s}
 #motion:is(:focus-visible,:hover){opacity:1}
 #motion svg{width:31px;height:31px}
-#motion[aria-pressed=true] .play,#motion[aria-pressed=false] .pause{display:none}
+#motion[aria-pressed=true] :is(.play,span),#motion[aria-pressed=false] .pause{display:none}
+#motion[aria-pressed=false]{opacity:1}
+#motion span{position:absolute;top:calc(100% - 4px);left:50%;transform:translateX(-50%);font:700 .83rem/1.25 var(--title);letter-spacing:.06em;white-space:nowrap}
+@media(max-width:400px){#motion span{top:calc(100% - 7px);font-size:.76rem}}
 #bubble{z-index:1}
 .signal{width:clamp(64px,5.3vw,94px);height:auto;margin-left:1.05em;vertical-align:middle;color:var(--gold)}
 .trace{stroke:#fff7ca;stroke-width:1.7;stroke-linecap:round;stroke-dasharray:22 132;stroke-dashoffset:24}
@@ -303,6 +306,7 @@ dialog[open] #inside{animation:fade .28s ease-out}
 html[data-motion=off]{scroll-behavior:auto}
 [data-motion=off] *,[data-motion=off] *:before,[data-motion=off] *:after,[data-motion=off] dialog::backdrop{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:reduce){
-  html{scroll-behavior:auto}*,*:before,*:after,dialog::backdrop{transition:none!important;animation:none!important}
-  #rings,#motion,.progress{display:none}
+  /* Stay still before the site preference loads and if scripts are unavailable. */
+  html:not([data-motion=on]){scroll-behavior:auto}
+  html:not([data-motion=on]) *,html:not([data-motion=on]) *:before,html:not([data-motion=on]) *:after,html:not([data-motion=on]) dialog::backdrop{transition:none!important;animation:none!important}
 }
