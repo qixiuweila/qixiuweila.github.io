@@ -282,9 +282,9 @@ dialog h2{font-size:clamp(1.3rem,2vw,1.8rem);line-height:1.6;letter-spacing:.035
 .marked[aria-pressed=true] .ic{animation:keep .45s ease-out}
 #bubble:not([hidden]){animation:note-in .32s ease-out}
 #toast:not(:empty){animation:toast-in .28s ease-out}
-dialog[open]{animation:lift .28s ease-out}
+dialog[open]{animation:fade .26s ease-out}
 dialog[open]::backdrop{animation:fade .22s ease-out}
-dialog[open] #inside{animation:fade .28s ease-out}
+dialog[open] #inside{animation:lift .28s ease-out}
 .card.arrive{animation:arrive .48s cubic-bezier(.2,.74,.23,1) calc(var(--order) * 55ms) backwards}
 .card:focus-within{animation:none}
 .tabs button{position:relative}
@@ -305,8 +305,22 @@ dialog[open] #inside{animation:fade .28s ease-out}
 @media(max-width:760px){.card.arrive{animation-delay:0s}}
 html[data-motion=off]{scroll-behavior:auto}
 [data-motion=off] *,[data-motion=off] *:before,[data-motion=off] *:after,[data-motion=off] dialog::backdrop{animation:none!important;transition:none!important}
-@media(prefers-reduced-motion:reduce){
-  /* Stay still before the site preference loads and if scripts are unavailable. */
-  html:not([data-motion=on]){scroll-behavior:auto}
-  html:not([data-motion=on]) *,html:not([data-motion=on]) *:before,html:not([data-motion=on]) *:after,html:not([data-motion=on]) dialog::backdrop{transition:none!important;animation:none!important}
+
+/* Use the left leaf tip as the hotspot. Native cursors track even between frames. */
+@media(any-hover:hover) and (any-pointer:fine){
+  html,body,dialog,dialog::backdrop,.pages button:disabled{cursor:url("assets/sprout.svg") 2 2, auto}
+  a,button:enabled,.filters select,.collaborators summary{cursor:url("assets/sprout-link.svg") 2 2, pointer}
+  input{cursor:text}
 }
+#sprout-trail{position:fixed;inset:0;z-index:20;pointer-events:none;user-select:none;overflow:hidden;contain:strict}
+#sprout-trail>*{position:absolute;opacity:0;border-radius:50%;display:block}
+#sprout-trail span{
+  left:-103px;top:-103px;width:206px;height:206px;
+  background:radial-gradient(closest-side,#ffe6a446 0%,#f5ce7f24 20%,#99ddaa0e 60%,transparent);
+  transition:opacity .36s ease;
+}
+#sprout-trail i{left:-1.6px;top:-1.6px;width:3.2px;height:3.2px;color:#ffe09c;background:currentColor;box-shadow:0 0 6px 1px #f3c272a6}
+#sprout-trail i:nth-of-type(3n){color:#b6f4ce;width:2.4px;height:2.4px;box-shadow:0 0 5px 1px #84dfa17a}
+#sprout-trail i:nth-of-type(5n){width:9px;height:9px;left:-4.5px;top:-4.5px;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
+#sprout-trail b{left:-30px;top:-30px;width:60px;height:60px;border:1px solid var(--gold)}
+[data-motion=off] #sprout-trail{display:none}

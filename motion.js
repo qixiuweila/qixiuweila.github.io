@@ -53,14 +53,11 @@ window.annualRings = (() => {
   const control = document.getElementById('motion');
   const modal = document.getElementById('modal');
   const ctx = canvas.getContext('2d');
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const fine = matchMedia('(hover: hover) and (pointer: fine)');
-  const storageKey = 'qixiuweila-motion-v1';
+  const fine = matchMedia('(any-hover: hover) and (any-pointer: fine)');
   const {PI, cos, sin, floor, min, max} = Math;
   const tau = PI*2, gold = '#ffe19a', mint = '#bcffdb', ivory = '#fffbd4';
-  let preference = null, active = false, visible = false, frame = 0, last = 0, time = 0;
+  let active = true, visible = false, frame = 0, last = 0, time = 0;
   let topic = 'finance', ripple = -2, pointer = null, touchLight = 0;
-  try { preference = localStorage.getItem(storageKey) } catch {}
 
   // Small reusable halos avoid animating a blur filter over the entire image.
   function makeHalo(color) {
@@ -182,7 +179,6 @@ window.annualRings = (() => {
     if(pointer && touchLight>.01) {
       const {x,y} = pointer;
       const angle = Math.atan2(y,x);
-      halo(finance?amber:jade,x,y,82,touchLight*.55);
       arc(0,0,324,angle-.056,angle+.056,1.6,gold,touchLight);
       star(cos(angle)*324,sin(angle)*324,2.65,touchLight);
     }
@@ -242,16 +238,14 @@ window.annualRings = (() => {
   document.addEventListener('animationend',finishEffect);
   document.addEventListener('animationcancel',finishEffect);
   function sync() {
-    // Only a deliberate play action while motion is reduced can override that default.
-    // An old 'on' value just means the visitor resumed while animations were allowed.
-    active = reduced.matches ? preference==='allow-reduced' : preference!=='off';
     root.dataset.motion = active?'on':'off';
     control.hidden = false;
-    control.title = active?'暂停页面动效':reduced.matches?'系统已减少动态效果，点击仅为本站开启':'开启页面动效';
-    control.setAttribute('aria-label',active?'暂停动效':'开启动效');
+    control.title = active?'临时暂停动效，刷新页面后恢复':'恢复页面动效';
+    control.setAttribute('aria-label',active?'临时暂停动效':'恢复动效');
     control.setAttribute('aria-pressed',String(active));
     canvas.hidden = !active || !ctx;
     if(!active) {
+      resetTrail();
       ripple = -2;
       cards?.disconnect();
       document.querySelectorAll('.arrive,.rolled,.turned,.marked').forEach(el=>{
@@ -261,17 +255,87 @@ window.annualRings = (() => {
     updateLoop();
   }
   control.onclick = ()=>{
-    preference = active ? 'off' : reduced.matches ? 'allow-reduced' : 'on';
-    try { localStorage.setItem(storageKey,preference) } catch {}
+    active = !active;
     sync();
     if(active) ripple = time;
   };
-  master.addEventListener('pointermove',e=>{
-    if(!active || !fine.matches || e.pointerType!=='mouse') return;
-    const rect = master.getBoundingClientRect();
-    pointer = {x:(e.clientX-rect.left)*728/rect.width-364,y:(e.clientY-rect.top)*728/rect.height-364,over:true};
-  },{passive:true});
-  master.addEventListener('pointerleave',()=>{ if(pointer) pointer.over = false });
+  // Keep the OS cursor sharp and immediate. Only the light and pollen are drawn by JS.
+  const trail = document.createElement('div');
+  trail.id = 'sprout-trail';
+  trail.setAttribute('aria-hidden','true');
+  const light = document.createElement('span');
+  const pulse = document.createElement('b');
+  trail.append(light,pulse);
+  const grains = Array.from({length:16},()=>{
+    const grain = document.createElement('i');
+    trail.append(grain);
+    return grain;
+  });
+  document.body.append(trail);
+  let moveFrame = 0, fadeTimer = 0, mouse = null, lastGrain = null, seed = 0;
+  function resetTrail() {
+    cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
+    clearTimeout(fadeTimer);
+    mouse = lastGrain = null;
+    if(pointer) pointer.over = false;
+    light.style.opacity = '0';
+    trail.getAnimations?.({subtree:true}).forEach(animation=>animation.cancel());
+  }
+  function renderPointer(now) {
+    moveFrame = 0;
+    if(!mouse || !active || document.hidden) return;
+    const {x,y} = mouse;
+    if(visible && !modal.open) {
+      const box = master.getBoundingClientRect();
+      pointer = {x:x-box.left-box.width/2,y:y-box.top-box.height/2,over:true};
+    }
+    light.style.transform = 'translate3d('+x+'px,'+y+'px,0)';
+    light.style.opacity = '1';
+    clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(()=>{
+      light.style.opacity = '0';
+      if(pointer) pointer.over = false;
+      lastGrain = null;
+    },680);
+
+    if(lastGrain && (now-lastGrain.time<28 || Math.hypot(x-lastGrain.x,y-lastGrain.y)<11)) return;
+    lastGrain = {x,y,time:now};
+    const grain = grains[seed++ % grains.length];
+    const dx = 7*sin(seed*2.4), dy = 6*cos(seed*2.4);
+    const position = 'translate3d('+(x+dx)+'px,'+(y+dy)+'px,0)';
+    grain.animate?.([
+      {opacity:.9,transform:position+' translate(0,0) scale(1)'},
+      {opacity:0,transform:position+' translate('+dx+'px,-14px) scale(.25)'}
+    ],{duration:430,easing:'ease-out'});
+  }
+  function isMouse(event) {
+    return active && fine.matches && event.pointerType==='mouse';
+  }
+  // Listen in capture phase so buttons, the sticky header and dialogs work alike.
+  document.addEventListener('pointermove',event=>{
+    if(!isMouse(event)) return;
+    mouse = {x:event.clientX,y:event.clientY};
+    if(!moveFrame) moveFrame = requestAnimationFrame(renderPointer);
+  },{capture:true,passive:true});
+  document.addEventListener('pointerdown',event=>{
+    if(!isMouse(event) || event.button!==0 || event.target.closest('input,select')) return;
+    const position = 'translate3d('+event.clientX+'px,'+event.clientY+'px,0)';
+    pulse.getAnimations?.().forEach(animation=>animation.cancel());
+    pulse.animate?.([
+      {opacity:.85,transform:position+' scale(.18)'},
+      {opacity:0,transform:position+' scale(1)'}
+    ],{duration:500,easing:'ease-out'});
+  },{capture:true,passive:true});
+  document.addEventListener('pointerleave',resetTrail);
+  window.addEventListener('blur',resetTrail);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) resetTrail() });
+  new MutationObserver(()=>{
+    // A native dialog occupies its own top layer, above even fixed page elements.
+    resetTrail();
+    (modal.open?modal:document.body).append(trail);
+    updateLoop();
+  }).observe(modal,{attributes:true,attributeFilter:['open']});
   if('IntersectionObserver' in window) {
     // Content behind the sticky header is still "intersecting" the viewport.
     const header = document.querySelector('header');
@@ -292,11 +356,8 @@ window.annualRings = (() => {
   } else visible = true;
   if('ResizeObserver' in window) new ResizeObserver(resize).observe(master);
   else window.addEventListener('resize',resize);
-  new MutationObserver(updateLoop).observe(modal,{attributes:true,attributeFilter:['open']});
   document.addEventListener('visibilitychange',updateLoop);
   window.addEventListener('pageshow',updateLoop);
-  if(reduced.addEventListener) reduced.addEventListener('change',sync);
-  else reduced.addListener(sync);
   sync();
 
   function replay(element,name) {
